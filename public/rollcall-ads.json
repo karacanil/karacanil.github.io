@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "ads": true,
+  "ios": true,
+  "android": true,
+  "rewarded": true,
+  "units": { "rewarded-ios": true, "rewarded-android": true },
+  "disabledVersions": [],
+  "dailyCap": 5,
+  "minGapSec": 30,
+  "sessionCap": 3
+}
