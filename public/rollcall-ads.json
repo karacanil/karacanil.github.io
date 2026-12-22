@@ -1,7 +1,7 @@
 {
   "v": 1,
   "ads": true,
-  "ios": false,
+  "ios": true,
   "android": true,
   "rewarded": true,
   "units": { "rewarded-ios": true, "rewarded-android": true },
