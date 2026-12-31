@@ -1,0 +1,2576 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Does one hand-made level feel tight and fun enough from start to flag to be worth building custom characters onto? -->
+<!-- Date: 2026-11-30 -->
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badem’in Yılbaşı Maceraları</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1024; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: Does one hand-made level feel tight and fun enough from start to flag to be worth building custom characters onto?
+// Date: 2026-11-30
+// Every tuning value lives here, each with value, min, max and step. The game reads them live
+// through tune.<name> (index.html). Distances are in pixels of the 16 px tile grid.
+window.CONFIG = {
+  seed: 1, // every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
+
+  // ---- Running ----
+  walk_speed: { value: 88, min: 30, max: 200, step: 2 },        // px/s top speed walking
+  run_speed: { value: 148, min: 60, max: 300, step: 2 },        // px/s top speed holding run
+  accel: { value: 330, min: 50, max: 1500, step: 10 },          // px/s² speeding up on the ground
+  run_accel: { value: 420, min: 50, max: 1500, step: 10 },      // px/s² speeding up while running
+  friction: { value: 520, min: 50, max: 2000, step: 10 },       // px/s² slowing with no key held
+  skid: { value: 900, min: 100, max: 3000, step: 20 },          // px/s² turning against your motion
+  air_control: { value: 0.75, min: 0, max: 1, step: 0.05 },     // share of ground acceleration in the air
+
+  // ---- Jumping ----
+  jump_speed: { value: 288, min: 100, max: 500, step: 2 },      // px/s upward at take-off
+  jump_run_bonus: { value: 0.12, min: 0, max: 0.5, step: 0.01 },// extra take-off speed per px/s of run
+  gravity_hold: { value: 620, min: 200, max: 2000, step: 10 },  // px/s² rising while jump is held
+  gravity_fall: { value: 1500, min: 300, max: 4000, step: 20 }, // px/s² falling, or rising after release
+  jump_cut: { value: 0.45, min: 0.1, max: 1, step: 0.05 },      // upward speed kept when jump is let go early
+  max_fall: { value: 360, min: 100, max: 800, step: 10 },       // px/s fastest fall
+  coyote_time: { value: 0.1, min: 0, max: 0.3, step: 0.01 },    // s after leaving a ledge a jump still works
+  jump_buffer: { value: 0.12, min: 0, max: 0.3, step: 0.01 },   // s a jump pressed before landing is kept
+  corner_nudge: { value: 5, min: 0, max: 8, step: 1 },          // px a head bump slides past a corner
+  stomp_bounce: { value: 210, min: 50, max: 500, step: 5 },     // px/s up after a stomp
+  stomp_bounce_held: { value: 300, min: 50, max: 600, step: 5 },// px/s up after a stomp with jump held
+
+  // ---- Enemies ----
+  beetle_speed: { value: 30, min: 5, max: 120, step: 1 },       // px/s
+  spiker_speed: { value: 24, min: 5, max: 120, step: 1 },       // px/s
+  hopper_wait: { value: 1.3, min: 0.3, max: 4, step: 0.1 },     // s between leaps
+  hopper_leap: { value: 250, min: 100, max: 500, step: 5 },     // px/s up per leap
+  hopper_reach: { value: 140, min: 40, max: 300, step: 5 },     // px: how near you must be before it leaps
+  hopper_drift: { value: 55, min: 0, max: 200, step: 5 },       // px/s sideways during a leap
+
+  crow_speed: { value: 44, min: 5, max: 150, step: 1 },        // px/s a winter crow flies
+  crow_wave: { value: 14, min: 0, max: 40, step: 1 },           // px a crow rises and dips
+  crow_wave_speed: { value: 3, min: 0.5, max: 8, step: 0.1 },   // how fast a crow's wave goes
+  thrower_wait: { value: 2.2, min: 0.6, max: 6, step: 0.1 },    // s between snowballs
+  thrower_reach: { value: 180, min: 40, max: 360, step: 5 },    // px: how near you must be before it throws
+  ball_speed: { value: 95, min: 20, max: 300, step: 5 },        // px/s sideways for a snowball
+  ball_lift: { value: 170, min: 0, max: 400, step: 5 },         // px/s up when a snowball is thrown
+  sled_speed: { value: 72, min: 10, max: 200, step: 2 },        // px/s a sled rider races
+  icicle_trigger: { value: 24, min: 4, max: 80, step: 2 },      // px sideways from an icicle that makes it fall
+  icicle_shake: { value: 0.35, min: 0, max: 1.5, step: 0.05 },  // s an icicle shakes before it drops
+
+  // ---- Platforms ----
+  platform_speed: { value: 34, min: 5, max: 120, step: 1 },     // px/s
+  platform_range: { value: 48, min: 16, max: 160, step: 4 },    // px each way for side-to-side ones
+  lift_range: { value: 92, min: 16, max: 160, step: 4 },        // px of travel for up-and-down ones
+
+  // ---- Lives, time and score ----
+  lives: { value: 9, min: 1, max: 9, step: 1 }, // a cat has nine lives
+  hurt_invuln: { value: 1.6, min: 0.2, max: 4, step: 0.1 },     // s of blinking after losing the gem
+  time_scale: { value: 1, min: 0.25, max: 3, step: 0.05 },      // clock seconds per real second
+  score_coin: { value: 50, min: 0, max: 1000, step: 10 },
+  score_stomp: { value: 100, min: 0, max: 1000, step: 10 },
+  score_brick: { value: 50, min: 0, max: 1000, step: 10 },
+  score_gem: { value: 1000, min: 0, max: 5000, step: 50 },
+  score_time: { value: 10, min: 0, max: 100, step: 1 },         // points per second left at the flag
+  score_flag_top: { value: 2000, min: 0, max: 10000, step: 100 },// points for grabbing the pole at the very top
+
+  // ---- Camera ----
+  look_ahead: { value: 40, min: 0, max: 120, step: 2 },         // px shown ahead when moving at walking speed or faster
+  look_ease: { value: 1.4, min: 0.2, max: 10, step: 0.1 },      // how slowly the look-ahead swings when you change direction
+  camera_deadzone: { value: 14, min: 0, max: 60, step: 2 },     // px the hero can move before the camera follows
+  camera_ease: { value: 6, min: 1, max: 20, step: 0.5 },        // how quickly the camera catches up
+
+  volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
+  music_volume: { value: 0.22, min: 0, max: 1, step: 0.02 },  // the background jingle, as a share of volume (kept low)
+  music_tempo: { value: 150, min: 60, max: 240, step: 5 },      // beats per minute of the jingle
+};
+
+</script>
+<script>
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: Does one hand-made level feel tight and fun enough from start to flag to be worth building custom characters onto?
+// Date: 2026-11-30 (Christmas look: 2026-12-07)
+// THE CHARACTERS AND TILES: pixel art as text. Each sprite is a list of rows; each character is
+// one pixel, coloured by PALETTE ('.' is see-through). To make your own character, redraw its
+// frames here (any size: the game reads w and h from the rows) or change the palette colours.
+// Rows of different lengths are padded. Characters face RIGHT; the game mirrors them.
+// The names the game looks up (beetle, spiker, hopper, coin, gem, lantern1...) are its roles;
+// what they look like is only what is drawn here.
+window.PALETTE = {
+  k: '#16122a', // outline
+  w: '#f4f8ff', W: '#aebfe0', // snow and its shade
+  i: '#9fe0ff', I: '#4f86c6', // ice
+  g: '#f4c542', G: '#b07a1e', y: '#fff1a8', // golds and lantern light
+  r: '#e0303e', R: '#8a1a2c', // reds: hats, scarves, presents, peppermint
+  n: '#3fae5a', N: '#1f6a3a', // greens: the flag
+  s: '#f2c79a', S: '#c98d6a', // skin
+  b: '#8a5a3a', B: '#5a3624', // wood
+  e: '#4a3d62', E: '#2e2644', // frozen earth
+  m: '#2f8a52', M: '#1a5a3a', // pine greens
+  c: '#b8c4e0', C: '#7684a8', d: '#3e4766', // frosted stone
+  j: '#c8803e', J: '#7e4a22', // gingerbread
+  a: '#8ff6ff', A: '#3ab4d8', // the snow-star
+  o: '#ff8a3a', // carrot orange
+  q: '#4a4a6e', Z: '#8a8ab4', // crow feathers
+  H: '#2e1f17', O: '#8a5228', L: '#d8ecff', Q: '#34343f', // dark hair and beard (between brown and black), brown eyes, glasses lenses and frames
+  D: '#c8501c', K: '#8e959e', // the cat food tin: its orange label and grey metal
+  t: '#646a72', T: '#40444b', Y: '#8a9098', u: '#28344c', U: '#7a96c0', x: '#16161c', X: '#e6e9ee', z: '#fff6d0', l: '#ff3a3a', // the car: Mountain Grey metallic paint, its shade and the lit bonnet, glass and glint, tyres, chrome rims, LED headlight, tail light
+  V: '#7a5848', // the man's short beard, lighter than his hair
+  f: '#8a7860', F: '#463a2c', h: '#ddd2bc', p: '#f29aa8', v: '#7fd04a', // tekir cat: tabby fur, its stripes, light muzzle and paws, nose, green eyes
+};
+
+window.SPRITES = {
+  // ---- The hero: a tekir (tabby) cat in a Santa hat, carrying a lantern -----------------
+  hero: {
+    idle: [
+      '.kk.........',
+      'kwwkkkkk....',
+      'kwwkrrrrk.k.',
+      '.kkrrrrrkkFk',
+      '..kwwwwwwkfk',
+      '..kfFfFffffk',
+      '..kffffvkffk',
+      '..kffffffhpk',
+      '.k.kfffhhhk.',
+      'kfkFfFffkGGk',
+      'kfkffhhfkygk',
+      '.kkFfhhfkggk',
+      '..kfFffFkGGk',
+      '..kfk.kfk...',
+      '..kfk.kfk...',
+      '.khhk.khhk..',
+    ],
+    run1: [
+      '.kk.........',
+      'kwwkkkkk....',
+      'kwwkrrrrk.k.',
+      '.kkrrrrrkkFk',
+      '..kwwwwwwkfk',
+      '..kfFfFffffk',
+      '..kffffvkffk',
+      '..kffffffhpk',
+      '.k.kfffhhhk.',
+      'kfkFfFffkGGk',
+      'kfkffhhfkygk',
+      '.kkFfhhfkggk',
+      '..kfFffFkGGk',
+      '..kfk..kfk..',
+      '.kfk....kfk.',
+      'khhk....khk.',
+    ],
+    run2: [
+      '............',
+      '.kk.........',
+      'kwwkkkkk....',
+      'kwwkrrrrk.k.',
+      '.kkrrrrrkkFk',
+      '..kwwwwwwkfk',
+      '..kfFfFffffk',
+      '..kffffvkffk',
+      '..kffffffhpk',
+      '.k.kfffhhhk.',
+      'kfkFfFffkGGk',
+      'kfkffhhfkygk',
+      '.kkFfhhfkggk',
+      '..kfFffFkGGk',
+      '...kfkfk....',
+      '..khhhk.....',
+    ],
+    jump: [
+      '.kk.........',
+      'kwwkkkkk....',
+      'kwwkrrrrk.k.',
+      '.kkrrrrrkkFk',
+      '..kwwwwwwkfk',
+      '..kfFfFffffk',
+      '..kffffvkffk',
+      '..kffffffhpk',
+      '.k.kfffhhhk.',
+      'kfkFfFffkGGk',
+      'kfkffhhfkygk',
+      '.kkFfhhfkggk',
+      '..kfFffFkGGk',
+      '..kfkkfk....',
+      '..khhkhhk...',
+      '............',
+    ],
+  },
+
+  // ---- Enemies ---------------------------------------------------------------------------
+  beetle: { // a waddling snowman: stomp it
+    walk1: [
+      '.....kkkk.....',
+      '....kkkkkk....',
+      '....kwwkwkoo..',
+      '....kwwwwk....',
+      '...krrrrrrk...',
+      '..kwwwwkwwwk..',
+      '.kwwwwwwwwwWk.',
+      '.kwwwwwkwwwWk.',
+      '.kWwwwwwwwWWk.',
+      '..kkkkkkkkkk..',
+    ],
+    walk2: [
+      '....kkkk......',
+      '...kkkkkk.....',
+      '...kwwkwkoo...',
+      '...kwwwwk.....',
+      '...krrrrrrk...',
+      '..kwwwwkwwwk..',
+      '.kwwwwwwwwwWk.',
+      '.kwwwwwkwwwWk.',
+      '.kWwwwwwwwWWk.',
+      '..kkkkkkkkkk..',
+    ],
+    flat: [
+      '..kkkkkkkkkk..',
+      '.kwwwkwwwkwoo.',
+      'kwwwwwwwwwwWWk',
+      'kkkkkkkkkkkkkk',
+    ],
+  },
+  spiker: { // an icicle crawler: its spikes hurt, so jump over it
+    walk1: [
+      '...k...k...k..',
+      '..kwk.kwk.kwk.',
+      '.kkikkkikkkik.',
+      'kiiiiiiiiiiiik',
+      'kiIiiiIiiiIiik',
+      'kIIIIIIIIIwkIk',
+      'kkkkkkkkkkkkkk',
+      '.kIk......kk..',
+      '.kkk.k..k..kk.',
+      '..k.k..k..k...',
+    ],
+    walk2: [
+      '...k...k...k..',
+      '..kwk.kwk.kwk.',
+      '.kkikkkikkkik.',
+      'kiiiiiiiiiiiik',
+      'kiIiiiIiiiIiik',
+      'kIIIIIIIIIwkIk',
+      'kkkkkkkkkkkkkk',
+      '.kIk......kk..',
+      '.kkkk..k..k.k.',
+      '...k..k..k....',
+    ],
+  },
+  hopper: { // a gingerbread imp that leaps at you: stomp it
+    idle: [
+      '............',
+      '...kk..kk...',
+      '..kjjkkjjk..',
+      '.kjjjjjjjjk.',
+      '.kjwkjjwkjk.',
+      '.kjjjjjjjjk.',
+      '.kjwjwjwjjk.',
+      '..kjjrjjjk..',
+      '..kJjrjjJk..',
+      '.kJJk..kJJk.',
+      '.kkkk..kkkk.',
+      '............',
+    ],
+    jump: [
+      '...kk..kk...',
+      '..kjjkkjjk..',
+      '.kjjjjjjjjk.',
+      '.kjwkjjwkjk.',
+      '.kjjjjjjjjk.',
+      '.kjJrrrrJjk.',
+      '..kjwjwjwk..',
+      '..kJjrjjJk..',
+      '..kJk..kJk..',
+      '.kJk....kJk.',
+      '.kk......kk.',
+      '............',
+    ],
+  },
+
+  // ---- Mobs added in iteration 5. These face LEFT (the way they first move); the game mirrors them. ----
+  crow: { // a winter crow in a red scarf: flies in a wave, through walls; stomp it
+    a: ['.......kk...', '......kZZk..', '.kk..kZqqk..', 'kGqkkqqqk...', '.kwqqqqqqkk.', '..krrqqqqqZk', '...kkqqqkkk.', '.....kkk....'],
+    b: ['............', '............', '.kk.........', 'kGqkkkkkkkk.', '.kwqqqqqqqZk', '..krrqqqqqk.', '...kqZqqkk..', '....kZZk....'],
+  },
+  thrower: { // a kid in a blue beanie who throws snowballs at you: stomp them
+    idle: ['....kk....', '...kwwk...', '..kIIIIk..', '.kIIIIIIk.', '.kssssssk.', '.kskssksk.', '.kssssssk.', '..krrrrk..', '.knnnnnnk.', 'kwknnnnknk', '.kknnnnkk.', '..kk..kk..'],
+    throw: ['.kk.......', 'kwwk.kk...', '.kk.kwwk..', '.k.kIIIIk.', '.kkIIIIIIk', '..kssssssk', '..kskssksk', '..kssssssk', '...krrrrk.', '..knnnnnnk', '..knnnnnnk', '...kk..kk.'],
+  },
+  sledder: { // a kid on a wooden sled, racing along: stomp them
+    a: ['.....kkk......', '....kIIIk.....', '....kssskk....', '....ksksk.....', '...krrrrrk....', '..knnnnnnnk...', 'kkbbbbbbbbbbbk', 'kBk.k....k..k.', '.kkkkkkkkkkkk.'],
+  },
+  icicle: { // an icicle hanging under a block: it falls when you pass beneath
+    a: ['kkkkkk', 'kwiiik', 'kiIiik', '.kiik.', '.kiIk.', '.kiik.', '.kIik.', '..kk..', '..kk..', '..k...'],
+  },
+  ball: { // a thrown snowball
+    a: ['.kkkk.', 'kwwwwk', 'kwwwWk', 'kwwWWk', 'kWWWWk', '.kkkk.'],
+  },
+
+  // ---- The caller: the one who waits under the big tree at the end and calls Badem home ----
+  // Redraw her here to make her anyone you like (any size; she stands on the ground beside the trunk
+  // and faces LEFT, toward the hero). idle: standing; wave: waving to the hero. Her words are in level.js.
+  caller: {
+    idle: [
+      '......kk......',
+      '.....kwwk.....',
+      '....krrrrk....',
+      '...krrrrrrk...',
+      '...kwwwwwwk...',
+      '..kBBsssBBBk..',
+      '..kBskssBBBk..',
+      '..kBssssBBBk..',
+      '..kBspssBBBk..',
+      '...kssssBBk...',
+      '....kssskk....',
+      '...kggggggk...',
+      '..krrrrggrrk..',
+      '.krrrrrgrrrrk.',
+      '.krwrrrrrrwrk.',
+      '.krwrrrrrrwrk.',
+      '.ksskrrrrkssk.',
+      '.kkkrrrrrrkkk.',
+      '..krrrrrrrrk..',
+      '..krrrrrrrrk..',
+      '..kwwwwwwwwk..',
+      '...kEEkkEEk...',
+      '...kEEkkEEk...',
+      '...kEEkkEEk...',
+      '..kBBBkkBBBk..',
+      '..kkkkkkkkkk..',
+    ],
+    wave: [
+      '......kk......',
+      '.....kwwk.....',
+      '....krrrrk....',
+      '.k.krrrrrrk...',
+      'kskkwwwwwwk...',
+      'kskBBsssBBBk..',
+      'krkBskssBBBk..',
+      'krkBssssBBBk..',
+      'krkBspssBBBk..',
+      'krkkssssBBk...',
+      '.krkkssskk....',
+      '.krkggggggk...',
+      '.krrrrrggrrk..',
+      '.krrrrrgrrrrk.',
+      '.krrrrrrrrwrk.',
+      '.krrrrrrrrwrk.',
+      '.krrkrrrrkssk.',
+      '.krrrrrrrrkkk.',
+      '..krrrrrrrrk..',
+      '..krrrrrrrrk..',
+      '..kwwwwwwwwk..',
+      '...kEEkkEEk...',
+      '...kEEkkEEk...',
+      '...kEEkkEEk...',
+      '..kBBBkkBBBk..',
+      '..kkkkkkkkkk..',
+    ],
+  },
+
+  // ---- The second figure under the tree: a bald, bearded man in glasses and a Christmas jumper ----
+  // Stands beside the caller, a little taller; faces LEFT. Redraw him freely (any size).
+  companion: {
+    idle: [
+      '.....kkkkkk.....',
+      '....kssssssk....',
+      '...ksswsssssk...',
+      '...kssssssssk...',
+      '..kBssssssssBk..',
+      '..kskkkkkkkkksk.',
+      '..kskiikkkiiksk.',
+      '..kskkkksskkkksk',
+      '..kbsssssssssbk.',
+      '..kbbsspppssbbk.',
+      '..kbbbbbbbbbbbk.',
+      '...kbbbbbbbbbk..',
+      '....kbbbbbbbk...',
+      '...krrkbbbkrrk..',
+      '..krrrrrrrrrrrk.',
+      '.krrwrrrwrrrwrrk',
+      '.krnnnnnnnnnnnrk',
+      '.krwnwnwnwnwnwrk',
+      '.krnnnnnnnnnnnrk',
+      '.ksrrrrrrrrrrrsk',
+      '.kkrrrrrrrrrrrkk',
+      '..kEEEEEEEEEEEk.',
+      '..kEEEEkkEEEEk..',
+      '..kEEEEkkEEEEk..',
+      '..kEEEEkkEEEEk..',
+      '.kBBBBBkkBBBBBk.',
+      '.kkkkkkkkkkkkkk.',
+    ],
+    wave: [
+      '.....kkkkkk.....',
+      '....kssssssk....',
+      '...ksswsssssk...',
+      '...kssssssssk...',
+      '..kBssssssssBk..',
+      '..kskkkkkkkkksk.',
+      '..kskiikkkiiksk.',
+      '..kskkkksskkkksk',
+      'kskbsssssssssbk.',
+      'kskbbsspppssbbk.',
+      'kskbbbbbbbbbbbk.',
+      'kr.kbbbbbbbbbk..',
+      'kr..kbbbbbbbk...',
+      'kr.krrkbbbkrrk..',
+      'krkrrrrrrrrrrrk.',
+      'krrrwrrrwrrrwrrk',
+      'krrnnnnnnnnnnnrk',
+      'krrwnwnwnwnwnwrk',
+      'krrnnnnnnnnnnnrk',
+      '.krrrrrrrrrrrrsk',
+      '.kkrrrrrrrrrrrkk',
+      '..kEEEEEEEEEEEk.',
+      '..kEEEEkkEEEEk..',
+      '..kEEEEkkEEEEk..',
+      '..kEEEEkkEEEEk..',
+      '.kBBBBBkkBBBBBk.',
+      '.kkkkkkkkkkkkkk.',
+    ],
+  },
+
+  // ---- Pickups ---------------------------------------------------------------------------
+  coin: { // a fish, flapping its tail
+    a: ['..........', 'kk..kkkk..', 'kI.kIIIIk.', 'kIkiiiikik', 'kIIiiiiiik', 'kkkwwwwwwk', '...kwwwwk.', '....kkkk..'],
+    b: ['..........', '....kkkk..', 'kk.kIIIIk.', 'kIkiiiikik', 'kIIiiiiiik', 'kIkwwwwwwk', 'kk.kwwwwk.', '....kkkk..'],
+    c: ['..........', '....kkkk..', '...kIIIIk.', 'kkkiiiikik', 'kIIiiiiiik', 'kIkwwwwwwk', 'kI.kwwwwk.', 'kk..kkkk..'],
+  },
+  gem: { // a tin of wet cat food: one extra hit, and you can break bricks
+    a: ['...kkkk...', '.kkKKKKkk.', 'kKccTKKTKk', 'kKKTTTTKKk', 'kDDDwwDwDk', 'kDDwkwwwDk', 'kDDDDDDDDk', 'kKKKKKKKKk', '.kkTTTTkk.'],
+  },
+
+  // ---- Tiles (16 x 16) -------------------------------------------------------------------
+  tiles: {
+    groundTop: [
+      'wwwwwwwwwwwwwwww',
+      'wwwiwwwwwwwwiwww',
+      'WwwWwwWwwwWwwwWw',
+      'eWeWWWeWWeWWWeWe',
+      'eeeeEeWeeeeeEeee',
+      'eEeeeeeeEeeeeeee',
+      'eeeeeeEeeeeeeEee',
+      'eeeEeeeeeeEeeeee',
+      'eeeeeeeeeeeeeeee',
+      'eEeeeeeEeeeeeeEe',
+      'eeeeeeeeeeeeeeee',
+      'eeeeEeeeeeeEeeee',
+      'eeeeeeeeeeeeeeee',
+      'eEeeeeeeEeeeeeee',
+      'eeeeeeEeeeeeeeEe',
+      'eeeeeeeeeeeeeeee',
+    ],
+    ground: [
+      'eeeeEeeeeeeeEeee',
+      'eEeeeeeeEeeeeeee',
+      'eeeeeeEeeeeeeEee',
+      'eeeEeeeeeeEeeeee',
+      'eeeeeeeeeeeeeeee',
+      'eEeeeeeEeeeeeeEe',
+      'eeeeeeeeeeeeeeee',
+      'eeeeEeeeeeeEeeee',
+      'eeeeeeeeeeeeeeee',
+      'eEeeeeeeEeeeeeee',
+      'eeeeeeEeeeeeeeEe',
+      'eeeeeeeeeeeeeeee',
+      'eeeEeeeeeeEeeeee',
+      'eeeeeeeeeeeeeeee',
+      'eEeeeeeEeeeeeeEe',
+      'eeeeeeeeeeeeeeee',
+    ],
+    stone: [ // frosted stone
+      'kkkkkkkkkkkkkkkk',
+      'kccccccccccccccC',
+      'kcwcccccccccccCC',
+      'kccccccccccccCCC',
+      'kccCCCCCCCCCcCCC',
+      'kccCddddddddCCCC',
+      'kccCdCCCCCCdCCCC',
+      'kccCdCCCCCCdCCCC',
+      'kccCdCCCCCCdCCCC',
+      'kccCdCCCCCCdCCCC',
+      'kccCddddddddCCCC',
+      'kccCCCCCCCCCCCCC',
+      'kcCCCCCCCCCCCCCC',
+      'kCCCCCCCCCCCCCCd',
+      'kCCCCCCCCCCCCCdd',
+      'kddddddddddddddd',
+    ],
+    brick: [ // a peppermint brick
+      'kkkkkkkkkkkkkkkk',
+      'rwwrrwwkrwwrrwwk',
+      'wwrrwwrkwwrrwwrk',
+      'wrrwwrrkwrrwwrrk',
+      'RRWWRRWkRRWWRRWk',
+      'kkkkkkkkkkkkkkkk',
+      'wwrkwwrrwwrkwwrr',
+      'wrrkwrrwwrrkwrrw',
+      'rrwkrrwwrrwkrrww',
+      'RWWkRWWRRWWkRWWR',
+      'kkkkkkkkkkkkkkkk',
+      'wrrwwrrkwrrwwrrk',
+      'rrwwrrwkrrwwrrwk',
+      'rwwrrwwkrwwrrwwk',
+      'WWRRWWRkWWRRWWRk',
+      'kkkkkkkkkkkkkkkk',
+    ],
+    lantern1: [ // an ornament block: bump it from below
+      'kkkkkkkkkkkkkkkk',
+      'kggggggggggggggk',
+      'kgGkkkkkkkkkkGgk',
+      'kgkyyyyggyyyykgk',
+      'kgkyyykggkyyykgk',
+      'kgkyykrrrrkyykgk',
+      'kgkykrwrrrRkykgk',
+      'kgkykrwrrrRkykgk',
+      'kgkykrrrrRRkykgk',
+      'kgkykrrrrRRkykgk',
+      'kgkyykRRRRkyykgk',
+      'kgkyyykkkkyyykgk',
+      'kgkyyyyyyyyyykgk',
+      'kgGkkkkkkkkkkGgk',
+      'kgGGGGGGGGGGGGgk',
+      'kkkkkkkkkkkkkkkk',
+    ],
+    lantern2: [ // an ornament block, twinkling
+      'kkkkkkkkkkkkkkkk',
+      'kggggggggggggggk',
+      'kgGkkkkkkkkkkGgk',
+      'kgkggggyyggggkgk',
+      'kgkgggkyykgggkgk',
+      'kgkggkrrrrkggkgk',
+      'kgkgkrrrwrRkgkgk',
+      'kgkgkrrwwwRkgkgk',
+      'kgkgkrrrwRRkgkgk',
+      'kgkgkrrrrRRkgkgk',
+      'kgkggkRRRRkggkgk',
+      'kgkgggkkkkgggkgk',
+      'kgkggggggggggkgk',
+      'kgGkkkkkkkkkkGgk',
+      'kgGGGGGGGGGGGGgk',
+      'kkkkkkkkkkkkkkkk',
+    ],
+    used: [
+      'kkkkkkkkkkkkkkkk',
+      'kcCCCCCCCCCCCCck',
+      'kCdCCCCCCCCCCdCk',
+      'kCCdCCCCCCCCdCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCCCCCCCCCCCCCk',
+      'kCCdCCCCCCCCdCCk',
+      'kCdCCCCCCCCCCdCk',
+      'kcCCCCCCCCCCCCck',
+      'kkkkkkkkkkkkkkkk',
+    ],
+    platform: [ // a snowy plank
+      '.wwwwwwwwwwwwww.',
+      'kwwWwwwwwwWwwwwk',
+      'kbbbbbbbbbbbbbbk',
+      'kBBkBBBBBBkBBBBk',
+      '.kk.kk....kk.kk.',
+      '................',
+    ],
+  },
+
+  // ---- Props -----------------------------------------------------------------------------
+  props: {
+    postOff: [ // checkpoint: a candy-cane street lamp, dark
+      '..kkkk..', '.kCCCCk.', 'kCkkkkCk', 'kCkddkCk', 'kCkddkCk', 'kCkkkkCk', '.kCCCCk.', '..kCCk..',
+      '..kkkk..', '..kwrk..', '..krwk..', '..kwrk..', '..krwk..', '..kwrk..', '..krwk..', '..kwrk..',
+      '..krwk..', '..kwrk..', '..krwk..', '..kwrk..', '..kkdk..', '.kddddk.', 'kddddddk', 'kkkkkkkk',
+    ],
+    postOn: [ // checkpoint: the same lamp, lit
+      '..kkkk..', '.kggggk.', 'kgkyykgk', 'kgywwygk', 'kgywwygk', 'kgkyykgk', '.kggggk.', '..kggk..',
+      '..kkkk..', '..kwrk..', '..krwk..', '..kwrk..', '..krwk..', '..kwrk..', '..krwk..', '..kwrk..',
+      '..krwk..', '..kwrk..', '..krwk..', '..kwrk..', '..kkdk..', '.kddddk.', 'kddddddk', 'kkkkkkkk',
+    ],
+    banner: [ // a green pennant (no longer drawn: the goal is now the big tree in index.html)
+      'kkkkkkkkkkkk....',
+      'knnnnnnnnnnNkk..',
+      'knnnnggnnnnnNNk.',
+      'knnngyygnnnnnnNk',
+      'knnnnyynnnnnnNk.',
+      'knnnngngnnnNkk..',
+      'knnnnnnnnNkk....',
+      'kNNNNNNNkk......',
+      'kkkkkkkk........',
+    ],
+    shrine: [ // the end of the lane: a warm cabin under snow
+      '..............kkk.....',
+      '..............kRk.....',
+      '.......kkkkkkkkRk.....',
+      '.....kkwwwwwwwwkkk....',
+      '...kkwwwwwwwwwwwwwkk..',
+      '.kkwwwwwwwwwwwwwwwwwkk',
+      'kWWWWWWWWWWWWWWWWWWWWk',
+      'kRRRRRRRRRRRRRRRRRRRRk',
+      '.kbbbbbbbbbbbbbbbbbbk.',
+      '.kBBBBBBBBBBBBBBBBBBk.',
+      '.kbbkkkkkbbbkkkkkkbbk.',
+      '.kBBkyyykBBBkyyyykBBk.',
+      '.kbbkyyykbbbkyyyykbbk.',
+      '.kBBkyyykBBBkkkkkkBBk.',
+      '.kbbkyygkbbbbbbbbbbbk.',
+      '.kBBkyyykBBBBBBBBBBBk.',
+      '.kbbkyyykbbbbbbbbbbbk.',
+      '.kBBkyyykBBBBBBBBBBBk.',
+      'kWWWWWWWWWWWWWWWWWWWWk',
+      'kkkkkkkkkkkkkkkkkkkkkk',
+    ],
+    bush: [ // a snow-covered shrub
+      '.....kkkk.......',
+      '...kkwwwwkk.kk..',
+      '..kwwwiwwwwkwwk.',
+      '.kwwwwwwwMwwwwwk',
+      'kmmMwwmmMMwmMmmk',
+      'kMMMMMMMMMMMMMMk',
+    ],
+  },
+};
+
+// ---- DOUBLE DETAIL ---------------------------------------------------------------------------
+// When the game draws at double detail (D = 2 in index.html), these frames replace the ones above
+// with the same names. Each is drawn at twice the pixels for the same size on screen: a 24x32
+// frame here shows as big as a 12x16 one above. Anything not listed here keeps its old drawing.
+// They are made by a small script (shapes plus an outline) but are plain rows: edit them freely.
+window.SPRITES_HD = {
+  hero: {
+    idle: [
+      '.kwwwrkk................',
+      'kwwwwwrrkkk.............',
+      'kwwwwwrrRRRkk........k..',
+      'kwWwwwrrRRRRRk......kfk.',
+      '.kwwwkkRRRRRrk.....kffk.',
+      '..kkk.kRRRRrrrkk..kfpfk.',
+      '.......kRRrrrrrrkkfppfk.',
+      '.......kwwwwwwwwwwwwpfk.',
+      '.......kwwwwwwwwwwwwffk.',
+      '........kfffFfFffffffk..',
+      '........kffffffffffffk..',
+      '........kFfffffykffvk...',
+      '..kkk...kFFffffvvfhvvk..',
+      '.kfFfk..kfFfffffhhhhppk.',
+      '.kfffk..kffffffhhhhhhhkW',
+      '.kfffk..kkffffffhhhFFkW.',
+      '.kfffkkkffffffffffhGGGkW',
+      'kfFffkfFFFffffffkkGkkkGk',
+      'kffffFFFffffhhffkkGkkkGk',
+      'kfffkffffffhhhffffGGGGGk',
+      'kfffkffFFFfhhhffffgggggk',
+      'kffffFFFfffhhhhhfkgyyygk',
+      'kffFfffffffhhhhhfkgyyygk',
+      '.kfffffFFFfhhhhhfkgyyygk',
+      '.kfffFFFfffhhhhhfkgggggk',
+      '..kffffffffhhhhhkkGGGGGk',
+      '..kffffffffhhhhhk.kkkkk.',
+      '...kfffkffffhhhfk.......',
+      '....kkkkfffkkfffk.......',
+      '.......khhhkkhhhk.......',
+      '.......khhhkkhhhk.......',
+      '........kkk..kkk........',
+    ],
+    run1: [
+      '.kwwwrkk................',
+      'kwwwwwrrkkk.............',
+      'kwwwwwrrRRRkk........k..',
+      'kwWwwwrrRRRRRk......kfk.',
+      '.kwwwkkRRRRRrk.....kffk.',
+      '..kkk.kRRRRrrrkk..kfpfk.',
+      '.......kRRrrrrrrkkfppfk.',
+      '.......kwwwwwwwwwwwwpfk.',
+      '.......kwwwwwwwwwwwwffk.',
+      '........kfffFfFffffffk..',
+      '........kffffffffffffk..',
+      '........kFfffffykffvk...',
+      '..kkk...kFFffffvvfhvvk..',
+      '.kfFfk..kfFfffffhhhhppk.',
+      '.kfffk..kffffffhhhhhhhkW',
+      '.kfffk..kkffffffhhhFFkW.',
+      '.kfffkkkffffffffffhGGGkW',
+      'kfFffkfFFFffffffkkGkkkGk',
+      'kffffFFFffffhhffkkGkkkGk',
+      'kfffkffffffhhhffffGGGGGk',
+      'kfffkffFFFfhhhffffgggggk',
+      'kffffFFFfffhhhhhfkgyyygk',
+      'kffFfffffffhhhhhfkgyyygk',
+      '.kfffffFFFfhhhhhfkgyyygk',
+      '.kfffFFFfffhhhhhfkgggggk',
+      '..kffffffffhhhhhkkGGGGGk',
+      '..kffffffffhhhhhkkkkkkk.',
+      '...kffffffffhhhfffk.....',
+      '....kkfffkkkkkkfffk.....',
+      '....khhhk.....khhhk.....',
+      '....khhhk.....khhhk.....',
+      '.....kkk.......kkk......',
+    ],
+    run2: [
+      'kwwwwwrrkkk.............',
+      'kwwwwwrrRRRkk........k..',
+      'kwWwwwkRRRRRRk......kfk.',
+      '.kwwwkkRRRRRrk.....kffk.',
+      '..kkk.kRRRRrrrkk..kfpfk.',
+      '.......kRRrrrrrrkkfppfk.',
+      '.......kwwwwwwwwwwwwpfk.',
+      '.......kwwwwwwwwwwwwffk.',
+      '........kfffFfFffffffk..',
+      '........kffffffffffffk..',
+      '........kFfffffykffvk...',
+      '..kkk...kFFffffvvfhvvk..',
+      '.kfFfk..kfFfffffhhhhppk.',
+      '.kfffk..kffffffhhhhhhhkW',
+      '.kfffk..kkffffffhhhFFkW.',
+      '.kfffkkkffffffffffhGGGkW',
+      'kfFffkfFFFffffffkkGkkkGk',
+      'kffffFFFffffhhhfkkGkkkGk',
+      'kfffkffffffhhhffffGGGGGk',
+      'kfffkffFFFfhhhffffgggggk',
+      'kffffFFFfffhhhhhfkgyyygk',
+      'kffFfffffffhhhhhfkgyyygk',
+      '.kfffffFFFfhhhhhfkgyyygk',
+      '.kfffFFFfffhhhhhfkgggggk',
+      '..kffffffffhhhhhkkGGGGGk',
+      '..kffffffffhhhhhk.kkkkk.',
+      '...kfffkffffhhhk........',
+      '....kkk.kkfffffk........',
+      '.........khhhhhk........',
+      '.........khhhhhk........',
+      '..........kkkkk.........',
+      '........................',
+    ],
+    jump: [
+      'kwwwwwrrkkk.............',
+      'kwwwwwrrRRRkk........k..',
+      'kwWwwwkRRRRRRk......kfk.',
+      '.kwwwkkRRRRRrk.....kffk.',
+      '..kkk.kRRRRrrrkk..kfpfk.',
+      '.......kRRrrrrrrkkfppfk.',
+      '.......kwwwwwwwwwwwwpfk.',
+      '.......kwwwwwwwwwwwwffk.',
+      '........kfffFfFffffffk..',
+      '........kffffffffffffk..',
+      '........kFfffffykffvk...',
+      '..kkk...kFFffffvvfhvvk..',
+      '.kfFfk..kfFfffffhhhhppk.',
+      '.kfffk..kffffffhhhhhhhkW',
+      '.kfffk..kkffffffhhhFFkW.',
+      '.kfffkkkffffffffffhGGGkW',
+      'kfFffkfFFFffffffkkGkkkGk',
+      'kffffFFFffffhhhfkkGkkkGk',
+      'kfffkffffffhhhffffGGGGGk',
+      'kfffkffFFFfhhhffffgggggk',
+      'kffffFFFfffhhhhhfkgyyygk',
+      'kffFfffffffhhhhhfkgyyygk',
+      '.kfffffFFFfhhhhhfkgyyygk',
+      '.kfffFFFfffhhhhhfkgggggk',
+      '..kffffffffhhhhhkkGGGGGk',
+      '..kffffffffhhhhhk.kkkkk.',
+      '...kffffffffhhhk........',
+      '....kkkfffkkfffk........',
+      '......khhhkkhhhk........',
+      '......khhhkkhhhk........',
+      '.......kkk..kkk.........',
+      '........................',
+    ],
+  },
+  caller: {
+    idle: [
+      '...........krrrrrrrwwwwwwk..',
+      '..........krrrrrrrrrwwwwk...',
+      '........kkrrrrrrrrrrwwwwk...',
+      '.......krrrrrrrrrrrrrrkk....',
+      '......krrrrrrrrrrrrrrrk.....',
+      '.....krrrrrrrrrrrrrrrrk.....',
+      '....kwwwwwwwwwwwwwwwwwwk....',
+      '....kwwwwwwwwwwwwwwwwwwk....',
+      '....kwwwwwwwwwwwwwwwwwwk....',
+      '.....kkkHHHHHHHHHHHHkkk.....',
+      '......kHHHHHHHHHHHHHHk......',
+      '......kHsssssssssssHHk......',
+      '......kHsHHHsssHHssHHk......',
+      '......kHsssssssssssHHk......',
+      '......kHswOwsssOOssHHHk.....',
+      '......kHswkOssskOssHHHk.....',
+      '......kHswOOsssOOssHHHk.....',
+      '......kHsssssssssssHHHk.....',
+      '......kHppssSssssssHHHk.....',
+      '......kHHRssssssssHHHHk.....',
+      '......kHHHRRRRsssHHHHHk.....',
+      '......kHHHHsssssHHHHHHk.....',
+      '......kHHHHHHHHHHHHHHHk.....',
+      '......kHHggggggggggHHHk.....',
+      '......kHHgrrrrrrrrgHHHk.....',
+      '.....kkHrrrrrrrrrrrrHHk.....',
+      '....krrrrrrrrrrrrrrrrrrk....',
+      '...kkrrrrrrrrwwrrrrrrrrkk...',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrgrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrgrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..krrrrrrrrgrwwrrrrrrrrrrk..',
+      '..krrrrrrrrrrwwrrrrrrrrrrk..',
+      '..ksssrrrrrrrwwrrrrrrrsssk..',
+      '..kssswwwwwwwwwwwwwwwwsssk..',
+      '...kkwwwwwwwwwwwwwwwwwwkk...',
+      '.....kkkEEEEkkkkEEEEkkk.....',
+      '.......kEEEEk..kEEEEk.......',
+      '.......kEEEEk..kEEEEk.......',
+      '.......kEEEEk..kEEEEk.......',
+      '......kkEEEEk..kEEEEkk......',
+      '.....kBBBBBBk..kBBBBBBk.....',
+      '.....kBBBBBBk..kBBBBBBk.....',
+      '.....kBBBBBBk..kBBBBBBk.....',
+    ],
+    wave: [
+      '...........krrrrrrrwwwwwwk..',
+      '..........krrrrrrrrrwwwwk...',
+      '........kkrrrrrrrrrrwwwwk...',
+      '.......krrrrrrrrrrrrrrkk....',
+      '......krrrrrrrrrrrrrrrk.....',
+      '.....krrrrrrrrrrrrrrrrk.....',
+      '....kwwwwwwwwwwwwwwwwwwk....',
+      '....kwwwwwwwwwwwwwwwwwwk....',
+      '....kwwwwwwwwwwwwwwwwwwk....',
+      '.....kkkHHHHHHHHHHHHkkk.....',
+      '......kHHHHHHHHHHHHHHk......',
+      '......kHsssssssssssHHk......',
+      '......kHsHHHsssHHssHHk......',
+      '......kHsssssssssssHHk......',
+      '.kkk..kHswOwsssOOssHHHk.....',
+      'ksssk.kHswkOssskOssHHHk.....',
+      'ksssk.kHswOOsssOOssHHHk.....',
+      'ssssskkHsssssssssssHHHk.....',
+      'ksssk.kHppssSssssssHHHk.....',
+      'ksssk.kHHRssssssssHHHHk.....',
+      'krrrrkkHHHRRRRsssHHHHHk.....',
+      'krrrrkkHHHHsssssHHHHHHk.....',
+      'krrrrrkHHHHHHHHHHHHHHHk.....',
+      '.krrrrkHHggggggggggHHHk.....',
+      '.krrrrrHHgrrrrrrrrgHHHk.....',
+      '..krrrrHrrrrrrrrrrrrHHk.....',
+      '..krrrrrrrrrrrrrrrrrrrrk....',
+      '...krrrrrrrrrwwrrrrrrrrkk...',
+      '...krrrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrgrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrgrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrgrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrrrrk..',
+      '....krrrrrrrrwwrrrrrrrsssk..',
+      '....kwwwwwwwwwwwwwwwwwsssk..',
+      '....kwwwwwwwwwwwwwwwwwwkk...',
+      '.....kkkEEEEkkkkEEEEkkk.....',
+      '.......kEEEEk..kEEEEk.......',
+      '.......kEEEEk..kEEEEk.......',
+      '.......kEEEEk..kEEEEk.......',
+      '......kkEEEEk..kEEEEkk......',
+      '.....kBBBBBBk..kBBBBBBk.....',
+      '.....kBBBBBBk..kBBBBBBk.....',
+      '.....kBBBBBBk..kBBBBBBk.....',
+    ],
+  },
+  companion: {
+    idle: [
+      '................................',
+      '................................',
+      '................................',
+      '.............kkkkk..............',
+      '...........kkssssskk............',
+      '..........kssssssssskk..........',
+      '.........kssssssssyyyyk.........',
+      '........ksssssssssyyyyk.........',
+      '........ksssssssssssssk.........',
+      '.......kHHHHHssssHHHHHsk........',
+      '.......ksssssssssssssssk........',
+      '......kkQQQQQQssQQQQQQskk.......',
+      '.....kQQQLLkLQQQQLLkLQQQHk......',
+      '......kHQLkkLQssQLkkLQsHHk......',
+      '......kHQLLLLQssQLLLLQsHHk......',
+      '......kHQQQQQQssQQQQQQVVHk......',
+      '......kHHVsssssssssssVVVHk......',
+      '......kHHVVsssSSssssVVVVHk......',
+      '.......kVVVVHHHsHHHHVVVVk.......',
+      '........kVVVHHHHHHHHVVVk........',
+      '........kVVVHHHHHHHHVVVk........',
+      '.........kVVRRRRRRHHVVk.........',
+      '..........kVVVHHHHVVVk..........',
+      '...........kVVVVVVVVk...........',
+      '...........kkkkkkkkkk...........',
+      '.......kkkkrrrrrrrrrrkkkk.......',
+      '.....kkrrrrrrrrrrrrrrrrrrkk.....',
+      '....krrrrrrrrrrrrrrrrrrrrrrk....',
+      '..kkkrrrrrrrrrrrrrrrrrrrrrrkkk..',
+      '.krrrrrrwrrrrrrwrrrrrrwrrrrrrrk.',
+      '.krrrrrwrwrrrrwrwrrrrwrwrrrrrrk.',
+      '.krrrrrrwrrrrrrwrrrrrrwrrrrrrrk.',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '.krrrnnnnnnnnnnnnnnnnnnnnnnrrrk.',
+      '.krrrnnwnnwnnwnnwnnwnnwnnwnrrrk.',
+      '.krrrnwnnwnnwnnwnnwnnwnnwnnrrrk.',
+      '.krrrnnwnnwnnwnnwnnwnnwnnwnrrrk.',
+      '.krrrnnnnnnnnnnnnnnnnnnnnnnrrrk.',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '.ksssnnnnnnnnnnnnnnnnnnnnnnsssk.',
+      '.ksssnnnnnnnnnnnnnnnnnnnnnnsssk.',
+      '..kkkkkkEEEEEEkkkkEEEEEEkkkkkk..',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '......kkEEEEEEk..kEEEEEEkk......',
+      '.....kBBBBBBBBk..kBBBBBBBBk.....',
+      '.....kBBBBBBBBk..kBBBBBBBBk.....',
+      '.....kBBBBBBBBk..kBBBBBBBBk.....',
+      '......kkkkkkkk....kkkkkkkk......',
+    ],
+    wave: [
+      '................................',
+      '................................',
+      '................................',
+      '.............kkkkk..............',
+      '...........kkssssskk............',
+      '..........kssssssssskk..........',
+      '.........kssssssssyyyyk.........',
+      '........ksssssssssyyyyk.........',
+      '........ksssssssssssssk.........',
+      '.......kHHHHHssssHHHHHsk........',
+      '.......ksssssssssssssssk........',
+      '......kkQQQQQQssQQQQQQskk.......',
+      '.....kQQQLLkLQQQQLLkLQQQHk......',
+      '......kHQLkkLQssQLkkLQsHHk......',
+      '......kHQLLLLQssQLLLLQsHHk....k.',
+      '......kHQQQQQQssQQQQQQVVHk...ksk',
+      '......kHHVsssssssssssVVVHk..ksss',
+      '......kHHVVsssSSssssVVVVHk..ksss',
+      '.......kVVVVHHHsHHHHVVVVk...ksss',
+      '........kVVVHHHHHHHHVVVk.....ksr',
+      '........kVVVHHHHHHHHVVVk....krrr',
+      '.........kVVRRRRRRHHVVk.....krrr',
+      '..........kVVVHHHHVVVk......krrr',
+      '...........kVVVVVVVVk......krrrr',
+      '...........kkkkkkkkkk......krrrr',
+      '.......kkkkrrrrrrrrrrkkkk.krrrrk',
+      '.....kkrrrrrrrrrrrrrrrrrrkkrrrrk',
+      '....krrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '..kkkrrrrrrrrrrrrrrrrrrrrrrrrrk.',
+      '.krrrrrrwrrrrrrwrrrrrrwrrrrrrrk.',
+      '.krrrrrwrwrrrrwrwrrrrwrwrrrrrk..',
+      '.krrrrrrwrrrrrrwrrrrrrwrrrrkk...',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrk....',
+      '.krrrnnnnnnnnnnnnnnnnnnnnnnk....',
+      '.krrrnnwnnwnnwnnwnnwnnwnnwnk....',
+      '.krrrnwnnwnnwnnwnnwnnwnnwnnk....',
+      '.krrrnnwnnwnnwnnwnnwnnwnnwnk....',
+      '.krrrnnnnnnnnnnnnnnnnnnnnnnk....',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrk....',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrk....',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrk....',
+      '.krrrrrrrrrrrrrrrrrrrrrrrrrk....',
+      '.ksssnnnnnnnnnnnnnnnnnnnnnnk....',
+      '.ksssnnnnnnnnnnnnnnnnnnnnnnk....',
+      '..kkkkkkEEEEEEkkkkEEEEEEkkk.....',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '.......kEEEEEEk..kEEEEEEk.......',
+      '......kkEEEEEEk..kEEEEEEkk......',
+      '.....kBBBBBBBBk..kBBBBBBBBk.....',
+      '.....kBBBBBBBBk..kBBBBBBBBk.....',
+      '.....kBBBBBBBBk..kBBBBBBBBk.....',
+      '......kkkkkkkk....kkkkkkkk......',
+    ],
+  },
+};
+
+// The Mercedes-Benz A180 (2014, W176) in Mountain Grey metallic, parked beside the two figures at
+// the end, seen at an angle: the nose (grille with two slats each side of the star, swept-back
+// headlights, Turkish plate) toward the left, its right side running back to the right.
+// To change its colour, change t, T and Y in the PALETTE above.
+window.SPRITES.car = { side: [
+    '..............................................................',
+    '..............................................................',
+    '..............................................................',
+    '.............................kkkkkkkkkkkkkkkkkkkkkkkkk........',
+    '..................kkkkkkkkkkkwwwwwwwwwwwwwwwwwwwwwwwwwk.......',
+    '.................kuuuUUUuuuuuuuuuuuuutttttttTTtttttttttk......',
+    '...............kkuuuUUuuuuuuuuuuuuuutuuuuuuuTTuuuuuTTtttk.....',
+    '..............kuuuUUUuuuuuuuuuuuuuttuuuuuuuuTTuuuuuuTutttk....',
+    '............kkuuuUUuuuuuuuuuuuuuuttuuuuuuuuuTTuuuuuuTTutttk...',
+    '...........kuuuuuuuuuuuuuuuuuuuTTtuuuuuuuuuuTTuuuuuuuTuutttk..',
+    '.........kkuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuTTuuuuuuuTTuutttk.',
+    '......kkkYYYYYYYYYYYYYYYYYYYttttttttttttttttttttttttttttttttk.',
+    '....kkYYYYYYYYYYccccccccccctttttttttttttttttttttttttttttttllk.',
+    '.kkkYYcccccccccccYYYYYYtzzttttttttttttttttttttttttttttttttllk.',
+    'ktttttttttttttttttttzzzzgggttttttttttttttttttttttttttttTTTTtk.',
+    'kzzzzzzkkkkkkkkkktzzzgggttttttttttttttttttttttTTTTTTTTTtttttk.',
+    'kzgzzzttXXkXXXXXktggggtTttttttttttttttTTTTTTTTTtttttttttttttk.',
+    'ktgggggtkkXkXXkkkttttttTtttttTTTTTTTTTttttttttttttttxxxxttttk.',
+    'ktttttttXXkXXXXXkttttttTttttxxxxxttttttttttttttttttxXXXxxTTTk.',
+    '.kttttttkkkkkkkktttttttTttttxXXxxtttttTTTTTTTTTTTTTxXTXxxTTTk.',
+    '.kttkkkkIwwwwwwwkkkktttTTTTxXXXXxxTTTTTTTTTTTTTTTTkxXTXxxkkk..',
+    '.kttkkkkIwkwkkkkkkkktttTTTTxXTTXxxTTTTTkkkkkkkkkkkkxXXXxxk....',
+    '.kxxxxtttttttttttttttttTTTTxXXXXxxkkkkk............kxxxxk.....',
+    '.kxxxxkkkkkkkkkkkkkkkkkTTkkkxXXxxk..................kkkk......',
+    '.kxxxxk................kk..kxxxxxk............................',
+  ] };
+window.SPRITES_HD.car = { side: [
+    '............................................................................................................................',
+    '............................................................................................................................',
+    '............................................................................................................................',
+    '............................................................................................................................',
+    '............................................................................................................................',
+    '............................................................................................................................',
+    '..........................................................kkkkkkkkkkkkkkkkkkkkkkkkkk........................................',
+    '.................................................kkkkkkkkkwwwwwwwwwwwwwwwwwwwwwwwwwwkkkkkkkkkkkkkkkk........................',
+    '................................................kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwk.......................',
+    '.....................................kkkkkkkkkkkkkkkkkkkkuuuuuuuuuuwwwwwwwwwwwwwwwwwwwwwwwwwkkkkkkkkkkkkkkkkk...............',
+    '....................................kuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuutttttttttttttttttttttttttttttttttttk..............',
+    '..................................kkuuuuuuUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuutttuuuuuuuuuuuuuTTTttttttttttttttttttk.............',
+    '.................................kuuuuuuuUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuutttuuuuuuuuuuuuuuTTTuuuuuuuuuuTTTutttttk............',
+    '...............................kkuuuuuuUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuutttuuuuuuuuuuuuuuuTTTuuuuuuuuuuuTTTutttttk...........',
+    '..............................kuuuuuuUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuutttuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuTTTuutttttk..........',
+    '............................kkuuuuuuUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuuttttuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuTTTuutttttk.........',
+    '...........................kuuuuuuUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuutttuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuTTTuuutttttk........',
+    '.........................kkuuuuuUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuuutttuuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuuTTTuuutttttk.......',
+    '........................kuuuuuuUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuuTTttuuuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuuuTTTuuutttttk......',
+    '......................kkuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuTTTTTtuuuuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuuuTTTuuuutttttk.....',
+    '.....................kuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuTTTTTTuuuuuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuuuuTTTuuuutttttk....',
+    '...................kkuuuuuuuuuuuuuuuuuuuuYYYYYYYYYYYYYYYYYYYTTTTTTuuuuuuuuuuuuuuuuuuuuuuuTTTuuuuuuuuuuuuuuuTTTuuuuutttttk...',
+    '................kkkYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYtttTTttttttttttttttttttttttttttTTTuuuuuuuuuuuuuuuuTTTuuuuutttttk..',
+    '..............kkYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYccccccYYttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttllttk..',
+    '...........kkkYYYYYYYYYYYYYYYYYYYYYYYcccccccccccYYYYYttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttllllk..',
+    '........kkkYYYYYYYYYYYYYYYYcccccccccccYYYYYYYYYYYYttzttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttllllk..',
+    '......kkYYYYYYYYYcccccccccccYYYYYYYYYYYYYYYYYYYttzzztttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttllllk..',
+    '...kkkYYYYYYccccccYYYYYYYYYYYYYYYYYtttttttttttTzzzzggttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttllllk..',
+    '..kYYYYYYYYYYttttttttttttttttttttttttttttttzzzzzzgggtttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttTTTTTtllk..',
+    '.kttttttttttttttttttttttttttttttttttttzzzzzzzzgggztttttttttttttttttttttttttttttttttttttttttttttttttttttttTTTTTTTTTtttttttk..',
+    '.kzzzzzzttttttttttttttttkkkkkkkkkktzzzzzzzzggggzttttttttttttttttttttttttttttttttttttttttttttttttTTTTTTTTTttttttttttttttttk..',
+    '.kzzzzzzzzzzzztkkkkkkkkkXkkkkkkkkktzzzzzzgggzzztttttttttttttttttttttttttttttttttttttttttTTTTTTTTTttttttttttttttttttttttttk..',
+    '.ktzzzzzzzzzzttkkkkkkkXXXXXkkkkkkkttzzgggtttttTttttttttttttttttttttttttttttttttTTTTTTTTTtttttttttttttttttttttttttttttttttk..',
+    '.ktgggggzzzztttkXXXXXXXkXkXXXXXXXktttggtttttttTttttttttttttttttttttttttTTTTTTTTTtttttttttttttttttttttttttttttttttttttttttk..',
+    '..ktttttgggggttkkkkkkXkkXkkXkkkkktttttttttttttTtttttttttttttttTTTTTTTTTttttttttttttttttttttttttttttttttttxxxxxxttttttttttk..',
+    '..kttttttttttttkkkkkkXkkXXkXkkkkktttttttttttttTtttttttttttTTTTTtttttttttttttttttttttttttttttttttttttttttxxxxxxxxtttttttttk..',
+    '..ktttttttttttttXXXXXXXXXXXXXXXXXtttttttttttttTtttttttttttxxxxxxtttttttttttttttttttttttttttttttttttttttxxXXXXxxxxtTTTTTTTk..',
+    '..ktttttttttttttXXXXXkXXXXXkkkkkkttttttttttttttTttttttttxxxxxxxxxxtttttttttttttttttttttttttttttttttTTTxxXXXXXXxxxxTTTTTTTk..',
+    '..ktttttttttttttkkkkkkkkXkkkkkkkkttttttttttttttTtttttttxxxxXXxxxxxxtttttttttttttttttTTTTTTTTTTTTTTTTTTxxXXXXXXxxxxTTTTTTTk..',
+    '..ktttttttttttttkkkkkkkktttttttttttttttttttttttTtttttttxxXXXXXXxxxxttTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTxxXXTTXXxxxxTTkkkkk...',
+    '..ktttttttttttttttttttttkkkkkkkkkkkkkkkktttttttTttttttxxXXXXXXXXxxxxTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTxxXXTTXXxxxxkk........',
+    '..kttttttkkkkkkkkIIwwwwwwwwwwwwwkkkkkkkktttttttTTTTTTTxxXXXTTXXXxxxxTTTTTTTTTTTTTTTTTTTTTTTTTTTkkkkkkkxxXXXXXXxxxxk.........',
+    '..kttttttkkkkkkkkIIwwkwkwwkwkwkwkkkkkkkktttttttTTTTTTTxxXXXTTXXXxxxxTTTTTTTTTTTTTTTTkkkkkkkkkkk......kxxXXXXXXxxxxk.........',
+    '...ktttttkkkkkkkkIIwwwwwwwwwwwwwtttttttttttttttTTTTTTTxxXXXTTXXXxxxxTTTTTkkkkkkkkkkk..................kxxXXXXxxxxk..........',
+    '...ktttttttttttttttttttttttttttttttttttttttttttTTTTTTTxxXXXTTXXXxxxxkkkkk..............................kxxxxxxxxk...........',
+    '...ktxxxxxxxxttttttttttttttttttttttttttttttttttTTTTTkkxxXXXXXXXXxxxxk...................................kxxxxxxk............',
+    '...ktxxxxxxxxttttttttttttkkkkkkkkkkkkkkkkkkkkkkTkkkk..kxxXXXXXXxxxxk.....................................kkkkkk.............',
+    '....kxxxxxxxxkkkkkkkkkkkk......................k......kxxxxXXxxxxxxk........................................................',
+    '....kxxxxxxxxk.........................................kxxxxxxxxxxk.........................................................',
+    '....kxxxxxxxxk..........................................kkxxxxxxkk..........................................................',
+  ] };
+// The tin of wet cat food (the power-up), at double detail.
+window.SPRITES_HD.gem = { a: ['....................', '....................', '....kkkkkkkkkkkk....', '..kkKKKKKKKKKKKKkk..', '.kKKKccccKKKKTTKKKk.', '.kKKTccTcKKKKKKTKKk.', '.kKKKTTKKKKKKTTKKKk.', '.kKKKKKKKKKKKKKKKKk.', '.kDDDDDDwwwwDDDwDDk.', '.kDDDDDwwwwwwDwwDDk.', '.kDDDDwwkwwwwwwwDDk.', '.kDDDDDwwwwwwDDwDDk.', '.kDDDDDDDDDDDDDDDDk.', '.kDDDDDDDDDDDDDDDDk.', '.kKKKKKKKKKKKKKKKKk.', '.kKKKKKKKKKKKKKKKKk.', '..kkTTTTTTTTTTTTkk..', '....kkkkkkkkkkkk....'] };
+
+// Badem's face, close up, for the speech bubbles over his head: eyes wide, mouth open in surprise (40x40).
+window.SPRITES_HD.face = { surprised: [
+  '........................krrrRrrrrrrrk...',
+  '...k..................kkrrrRRRrrrrrrrk..',
+  '..kfk...............kkrrrrRRRRRrrrrwwwk.',
+  '..kffkk...........kkrrrrrRRRRRRkkrwwwwwk',
+  '..kffffk........kkrrrrrrrRRRRRRkkfwwwwwk',
+  '..kffpffk.....kkrrrrrrrrRRRRRRRkffwwwwwk',
+  '..kffppffkk..krrrrrrrrrRRRRRRRRffpwwwwWk',
+  '..kffpppfffkkrrrrrrrrrRRRRRRRRRRpppwwWk.',
+  '..kffppwwwwwwwwwwwwwwwwwwwwwwwwwwppffk..',
+  '...kfppwwwwwwwwwwwwwwwwwwwwwwwwwwppfk...',
+  '...kfpfwwwwwwwwwwwwwwwwwwwwwwwwwwfpfk...',
+  '...kfffWWWWWWWWWWWWWWWWWWWWWWWWWWfffk...',
+  '...kfffffffffffffFffFffFffffffffffffk...',
+  '...kffkffffffffffFffFffFfffffffffkffk...',
+  '...kfkffffffffFffFffFffFffFfffffffkfk...',
+  '....kkffffffkffFFFffFffFFFfkffffffkk....',
+  '....kfffffkkvkkffFffFffFfkkvkkfffffk....',
+  '....kffffkvvvvvkffffffffkvvvvvkffffk....',
+  '...kffffkvvvvvvvkffffffkvvvvvvvkffffk...',
+  '...kffffkvvwwkvvkffffffkvvwwkvvkffffk...',
+  '...kffffkvvwkkvvkffffffkvvwkkvvkffffk...',
+  '...kffffkvkkkkkvkffffffkvkkkkkvkffffk...',
+  '...kFFFfkvvkkkvvkffffffkvvkkkvvkffFFFk..',
+  '...kffFFkvvkkkyvkffffffkvvkkkyvkFFFfk...',
+  '...kfffffkvvvvvkffffffffkvvvvvkfffffk...',
+  '...kffffffkkvkkfhhhhhhhhfkkvkkffffffk...',
+  '...kFFFfffFfkfhhhpppppphhhFFFFFfffFFFk..',
+  '...kffFFFfFFFhhhhhpppphhhhhfffffFFFfk...',
+  'wwwwfffffffffhhhhhhpphhhhhhfffffffffwwww',
+  '...kWWWWWWfffhhhhhhhFhhhhhhffffWWWWWk...',
+  '....kfffffWWWhhhhhkkkkhhhhhWWWWffffk....',
+  '.....kfffffffhhhhkRRRRkhhhhfffffffk.....',
+  '......kffffffhhhhkRRRRkhhhhffffffk......',
+  '.......wwWWWWWhhkRRRRRRkhhfWWWWww.......',
+  'wwwwwww.khhfffffhkppppkhfffffhhk.wwwwwww',
+  '.......khhhhhhhffkppppkffhhhhhhhk.......',
+  '.......khhhhhhhhhhkkkkhhhhhhhhhhk.......',
+  '.......khhhhhhhhhhhhhhhhhhhhhhhhk.......',
+  '.......khhhhhhhhhhhhhhhhhhhhhhhhk.......',
+  '........khhhhhhhhhhhhhhhhhhhhhhk........',
+] };
+
+// A big roast Christmas turkey on a white platter, held between the two figures at the end (48x26, 24x13 on screen).
+window.SPRITES_HD.turkey = { a: [
+  '................................................',
+  '................................................',
+  '....kkk...................................kkk...',
+  '...kWwwk.................................kWwwk..',
+  '...kwwwk...........kkkkkkkkkk............kwwwk..',
+  '...kwwWk.......kkkkjjjjjjjjjjkkkk........kwwWk..',
+  '...kwwwk.....kkggggggggjjjjjjjjjjkk......kwwwk..',
+  '...kwwwk...kkggyyyyygggggjjjjjjjjjjkk....kwwk...',
+  '....kwwwk.kjggyyyyyyygggggjjjjjjjjjjjk..kwwwk...',
+  '.....kwwkkjjgggyyyyyggggggjjjjjjjjjjjjk.kwwk....',
+  '.....kwwwjjjjggggggggggggjjjjjjjjjjjjjjkwwwk....',
+  '......kwwjjjjjjggggggggjjjjjjjjjjjjjjjjjwwk.....',
+  '.....kjwwwjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjwwk.....',
+  '....kjjjwwjjgjjGGGGGGGGGGGGGGGGGGjjjgjjjwwjk....',
+  '....kjjjjjjjjjjjjJJJJJJJJJJJJJJjjjjjjjjjjjjk....',
+  '....kjJJJJJJjjjJJJJJJJJJJJJJJJJJJjjjJJJJJJjk....',
+  '....kJJJJJJJJjjJGGGGGGGGGGGGGGGGGjjJJJJJJJJk....',
+  '....kJJJJJJJJjJJJJJJJJJJJJJJJJJJJJjJJJJJJJJk....',
+  '..kkkkJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJkkkk..',
+  '.knnnnrrnnwrrJJJJJJJJJJJJJJJJJJJJJJwwrrnnnrrnnk.',
+  '.knnnnrrwwwrrwwjjJJJJJJJJJJJJJJjjwwwwrrwwwrrnnk.',
+  'kWwwwwwwwwwwwwwwwwwjjjjjjjjjjwwwwwwwwwwwwwwwwwWk',
+  'kWWWwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwWWWk',
+  '.kkWWWWWWWwwwwwwwwwwwwwwwwwwwwwwwwwwwwWWWWWWWkk.',
+  '...kkkkWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWkkkk...',
+  '.......kkkkkkkkkkkWWWWWWWWWWWWkkkkkkkkkkk.......',
+] };
+
+</script>
+<script>
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: Does one hand-made level feel tight and fun enough from start to flag to be worth building custom characters onto?
+// Date: 2026-11-30
+// THE LEVEL: a text map, one string per row, each character one 16 px tile. Edit it freely:
+// the game reads it on start. Every row should be the same length (shorter rows are padded).
+//
+//   .  empty sky              #  ground (snow on top when open above)   X  frosted stone block
+//   B  peppermint brick (breaks once powered up) ?  ornament block with a fish  G  ornament block with a tin of cat food
+//   o  fish                   e  snowman (stomp it)   s  icicle crawler (jump over it)   h  gingerbread imp
+//   c  winter crow (flies in a wave, through walls; stomp it)   t  snowball thrower (stomp it; dodge its snowballs)
+//   k  sled rider (fast; stomp it)   i  icicle hanging from the block above (falls when you pass under; dodge it)
+//   ~  platform moving left and right (3 tiles wide)  ^  platform moving up and down (3 tiles wide)
+//   P  player start           C  checkpoint lamp   F  the goal: a huge Christmas tree (stands on the tile below it)
+//   D  the cabin at the end (where the hero walks after the tree)
+//
+// Below the bottom row is a pit: anything that falls there is lost.
+window.LEVEL = {
+  name: 'Portakal Çiçeği Caddesi',
+  // The caller under the big tree: what she shouts as the level starts (heard from far away, at the
+  // end of the level) and what her bubble says when you reach her. Change the words freely.
+  // checkpoints: what they call out each time you light a checkpoint lamp, in order: [who, words];
+  // who is 'caller' (the woman) or 'companion' (the man beside her).
+  caller: { start: 'Badem, Badem, Badem!', end: 'Badem gel kızım', checkpoints: [
+    ['companion', 'Güzel kızım, gel buraya!'],
+    ['caller', 'Annneeejiiimmm'],
+    ['companion', 'Aferin benim akıllı kızıma!'],
+    ['caller', 'Mama hazır, hadi gel tatlım!'],
+  ] },
+  time: 420, // seconds on the clock (the level is ~60% longer since iteration 5)
+  rows: [
+    '..........................................................................................................................................................................................................................................................................................................................................',
+    '..........................................................................................................................................................................................................................................................................................................................................',
+    '..........................................................................................................................................................................................................................................................................................................................................',
+    '.......................?..................................................................................................................................................................................................................................................................................................................',
+    '.............................................................................................................................................................oo...........................................................................................................................................................................',
+    '..................................................................................................................................................c..........XX.......................................c...........................................................................c..................................XX...................',
+    '........................................oooo................ooooo...................................................oooo.................h...................XX...........c.......o.o.....................ooo...............XXXBXX..............c..................................oo................................XX...................',
+    '..................?..B?BGB.............BBBBBB.....c....?.............B?B.............B??B...................c.......BB?B...............XXX...................XX...................B?BB....................XXX.c..............i..i..................................G?B..........................BGB...............XX.XX...................',
+    '..............o........i...........XX............oo...................................................................................XXXX........oo.........XX....................i.i..............................................t.............ooo...................................c.........................XX.XX...................',
+    '..................................XXX.....................X.......X.....................................~............................XXXXX........XX.........XX.............................................................o.o..o..XX..~...............................................................oooo...XX.XX.XX....F..............',
+    '...P.........................e...XXXX.....e..........e....X...s...X....t...........h....k.h.....C..................e....t...........XXXXXX................^..XX.......C...................t.....................k..............e....XX................k...k...........h...s...............t....h...s..h........XX.XX.XX....X.......D......',
+    '##############.#################################....########################...#######################.........###############....#############........#####################...#################....##################...###############.....#################...#############...############################..###########################',
+    '##############.#################################....########################...#######################.........###############....#############........#####################...#################....##################...###############.....#################...#############...############################..###########################',
+  ],
+};
+
+</script>
+<script>
+'use strict';
+// Lantern Hop (Snowfall Lane, a Christmas night): one hand-made side-scrolling level. The art lives in sprites.js, the level in
+// level.js and every tuning value in config.js, so characters and the world can be swapped
+// without touching this file.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 1280, H = 720;        // logical size of the screen (HUD text is drawn at this size)
+const LW = 448, LH = 252;       // the pixel world's size: drawn small, scaled up crisp (was 384x216 before iteration 5)
+const BG_H = 216;               // the height the skyline was drawn for; it is moved down to sit on the ground
+const PX = W / LW;              // screen units per world pixel
+const PIXEL = false;            // the main canvas stays smooth for text; the world buffer is pixel-crisp
+const FONT = '"Courier New", Courier, monospace';
+const TITLE = 'Badem’in Yılbaşı Maceraları';
+const CONTROLS = ['Oklar / A D: yürü', 'Boşluk / Z: zıpla (daha yükseğe için basılı tut)', 'Shift / X: koş', 'P: duraklat   M: ses aç/kapat'];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap';
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const D = 2; // detail: 2 draws sprites from SPRITES_HD at twice the pixels; 1 is the old look (the world is the same either way)
+const lo = document.createElement('canvas'); lo.width = LW * D; lo.height = LH * D;
+const lx = lo.getContext('2d'); lx.imageSmoothingEnabled = false;
+let baseT;
+function fit() {
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
+  const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL;
+  baseT = ctx.getTransform();
+}
+addEventListener('resize', fit); fit();
+function bigYear(s, x, y, t) { // the new year, big: gold serif digits with a glow, a dark edge and twinkles around them
+  const size = 150 + Math.sin(t * 2) * 4;
+  ctx.save(); ctx.font = `italic bold ${size}px Georgia, 'Times New Roman', serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+  g.addColorStop(0, '#fff6c8'); g.addColorStop(0.45, '#ffd24a'); g.addColorStop(0.55, '#e0a020'); g.addColorStop(1, '#fff0a0');
+  ctx.shadowColor = 'rgba(255, 200, 80, 0.85)'; ctx.shadowBlur = 40; ctx.lineJoin = 'round';
+  ctx.lineWidth = 14; ctx.strokeStyle = '#2a1420'; ctx.strokeText(s, x, y);
+  ctx.shadowBlur = 0; ctx.fillStyle = g; ctx.fillText(s, x, y);
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'; ctx.strokeText(s, x, y);
+  const half = ctx.measureText(s).width / 2;
+  for (let i = 0; i < 10; i++) { // twinkles that come and go
+    const a = Math.sin(t * 3 + i * 2.1); if (a < 0.2) continue;
+    const sx = x + (i % 2 ? 1 : -1) * (half + 20 + (i * 37) % 60), sy = y - 60 + (i * 53) % 120, r = 4 + a * 8;
+    ctx.fillStyle = i % 3 ? '#fff6c8' : '#ff9ad0'; ctx.globalAlpha = a;
+    ctx.fillRect(sx - r, sy - 1, r * 2, 2); ctx.fillRect(sx - 1, sy - r, 2, r * 2);
+  }
+  ctx.restore();
+}
+function text(s, x, y, size, c, align = 'center', outline = true) {
+  ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (outline) { ctx.lineWidth = Math.max(3, size / 6); ctx.strokeStyle = '#1a1022'; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = c; ctx.fillText(s, x, y);
+}
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code);
+const held = (...codes) => codes.some(c => down.has(c));
+const JUMP = ['Space', 'KeyZ', 'ArrowUp', 'KeyW'], RUN = ['ShiftLeft', 'ShiftRight', 'KeyX'];
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => startAudio());
+addEventListener('blur', () => down.clear());
+
+// ---- Audio ------------------------------------------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+    startMusic();
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) { audio.out.gain.value = m ? 0 : tune.volume; if (audio.music) audio.music.gain.value = tune.music_volume; } }
+
+// ---- Background music: a quiet, looping Jingle Bells (a 1857 tune, public domain), made on the fly ----
+// Each note is [note name or '-' for a rest, beats]. Melody on a soft triangle, a plucked bass, sleigh-bell ticks.
+const JINGLE = [
+  ['E5', 1], ['E5', 1], ['E5', 2], ['E5', 1], ['E5', 1], ['E5', 2], ['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5], ['E5', 4],
+  ['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5], ['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5], ['E5', 1], ['D5', 1], ['D5', 1], ['E5', 1], ['D5', 2], ['G5', 2],
+  ['E5', 1], ['E5', 1], ['E5', 2], ['E5', 1], ['E5', 1], ['E5', 2], ['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5], ['E5', 4],
+  ['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5], ['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5], ['G5', 1], ['G5', 1], ['F5', 1], ['D5', 1], ['C5', 4],
+  ['-', 4],
+];
+const JINGLE_BASS = ['C3', 'C3', 'C3', 'C3', 'F3', 'C3', 'G3', 'G3', 'C3', 'C3', 'C3', 'C3', 'F3', 'C3', 'G3', 'C3', 'C3']; // one per bar of 4 beats
+function noteHz(n) { const i = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }[n[0]]; return 440 * Math.pow(2, (i + (Number(n[1]) - 4) * 12) / 12); }
+function startMusic() {
+  if (audio.music) return;
+  const ac = audio.ac, g = ac.createGain(); g.gain.value = tune.music_volume; g.connect(audio.out); audio.music = g;
+  const notes = []; let beat = 0; for (const [n, b] of JINGLE) { if (n !== '-') notes.push([beat, n, b]); beat += b; }
+  const loopBeats = beat; let loopStart = ac.currentTime + 0.3, idx = 0, bar = 0, tick = 0;
+  const play = (freq, at, dur, type, vol) => {
+    const o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.value = freq;
+    e.gain.setValueAtTime(0.0001, at); e.gain.exponentialRampToValueAtTime(vol, at + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(e).connect(g); o.start(at); o.stop(at + dur + 0.05);
+  };
+  setInterval(() => { // schedules what falls in the next half second
+    const spb = 60 / tune.music_tempo, until = ac.currentTime + 0.5;
+    while (true) {
+      const nb = idx < notes.length ? notes[idx][0] : Infinity, bb = bar * 4, tb = tick, next = Math.min(nb, bb, tb);
+      if (next >= loopBeats) { loopStart += loopBeats * spb; idx = 0; bar = 0; tick = 0; continue; }
+      const at = loopStart + next * spb; if (at > until) break;
+      if (next === nb) { const [, n, b] = notes[idx++]; play(noteHz(n), at, Math.max(0.15, b * spb * 0.9), 'triangle', 0.5); play(noteHz(n) * 2, at, 0.12, 'sine', 0.06); }
+      else if (next === bb) { const n = JINGLE_BASS[bar++ % JINGLE_BASS.length]; play(noteHz(n), at, spb * 1.6, 'triangle', 0.35); play(noteHz(n) * 1.5, at + spb * 2, spb * 1.4, 'triangle', 0.22); }
+      else { play(2637 + (tick % 2) * 500, at, 0.05, 'sine', 0.05); tick += 1; }                      // sleigh bells on every beat
+    }
+  }, 120);
+}
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.2, slideTo = 0, delay = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + delay, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur + 0.02);
+}
+const sfx = {
+  jump: () => tone(300, 0.16, 'square', 0.12, 620),
+  land: () => tone(120, 0.06, 'triangle', 0.2, 70),
+  coin: () => { tone(988, 0.07, 'square', 0.1); tone(1319, 0.2, 'square', 0.1, 0, 0.07); },
+  bump: () => tone(140, 0.09, 'square', 0.15, 90),
+  brk: () => { tone(220, 0.12, 'sawtooth', 0.15, 60); tone(90, 0.15, 'square', 0.12, 40, 0.03); },
+  stomp: n => tone(330 * Math.pow(1.19, n), 0.1, 'square', 0.15, 160),
+  gem: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.12, 'triangle', 0.15, 0, i * 0.07)),
+  gemUp: () => tone(400, 0.25, 'triangle', 0.12, 900),
+  hurt: () => tone(500, 0.3, 'square', 0.15, 150),
+  die: () => { tone(500, 0.18, 'square', 0.15, 300); tone(300, 0.5, 'square', 0.15, 80, 0.18); },
+  check: () => [392, 523, 659].forEach((f, i) => tone(f, 0.15, 'triangle', 0.15, 0, i * 0.08)),
+  flag: () => [392, 494, 587, 784, 988].forEach((f, i) => tone(f, 0.16, 'square', 0.1, 0, i * 0.09)),
+  tick: () => tone(1500, 0.02, 'square', 0.05),
+  boom: i => { tone(110 + i * 12, 0.45, 'triangle', 0.16, 40); [1800, 2400, 2100].forEach((f, k) => tone(f + i * 60, 0.05, 'square', 0.025, 0, 0.12 + k * 0.07)); }, // a firework bursting, then crackling
+  skid: () => tone(180, 0.05, 'sawtooth', 0.05, 120),
+};
+
+// ---- Art: bake the text sprites from sprites.js into little canvases --------------------
+function bake(rows) {
+  const w = Math.max(...rows.map(r => r.length)), h = rows.length;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  rows.forEach((row, y) => { for (let x = 0; x < w; x++) { const ch = row[x] || '.'; if (ch !== '.' && PALETTE[ch]) { g.fillStyle = PALETTE[ch]; g.fillRect(x, y, 1, 1); } } });
+  return c;
+}
+const ART = {};
+for (const [group, frames] of Object.entries(SPRITES)) { ART[group] = {}; for (const [name, rows] of Object.entries(frames)) ART[group][name] = bake(rows); }
+if (D > 1 && window.SPRITES_HD) for (const [group, frames] of Object.entries(SPRITES_HD)) for (const [name, rows] of Object.entries(frames)) {
+  const img = bake(rows); img.lw = img.width / D; img.lh = img.height / D; (ART[group] = ART[group] || {})[name] = img; // drawn at its logical size
+}
+const SW = img => img.lw || img.width, SH = img => img.lh || img.height; // a sprite's size in world pixels
+function glowCanvas(rgb) {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, `rgba(${rgb},0.55)`); gr.addColorStop(0.4, `rgba(${rgb},0.2)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c;
+}
+const GLOW = { warm: glowCanvas('255,190,110'), gold: glowCanvas('255,220,120'), cyan: glowCanvas('110,245,235') };
+// draw a sprite into the world buffer: x, y = its top-left in screen pixels; flip mirrors it
+function spr(img, x, y, flip = false, sx = 1, sy = 1) {
+  const w = SW(img), h = SH(img);
+  lx.save(); lx.translate(Math.round(x + w / 2), Math.round(y + h));
+  lx.scale(flip ? -sx : sx, sy); lx.drawImage(img, -Math.round(w / 2), -h, w, h); lx.restore();
+}
+function glow(kind, x, y, r) { lx.drawImage(GLOW[kind], Math.round(x - r), Math.round(y - r), r * 2, r * 2); }
+
+// ---- The level ------------------------------------------------------------------------
+const T = 16;
+const SOLID = new Set(['#', 'X', 'B', '?', 'G', 'U']);
+let ROWS, COLS, OY;
+let scene, state;
+function rowsOf() { const w = Math.max(...LEVEL.rows.map(r => r.length)); return LEVEL.rows.map(r => r.padEnd(w, '.')); }
+function buildLevel() {
+  const rows = rowsOf(); ROWS = rows.length; COLS = rows[0].length; OY = LH - ROWS * T;
+  const grid = rows.map(r => r.split(''));
+  const L = { grid, enemies: [], coins: [], items: [], plats: [], start: { x: 3 * T, y: 0 }, posts: [], flag: null, shrine: null };
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const ch = grid[r][c], x = c * T, y = r * T;
+    if ('eshctkiP~^oCFD'.includes(ch)) grid[r][c] = '.';
+    if (ch === 'P') L.start = { x: x + 3, y: y + T - 14 };
+    else if (ch === 'e') L.enemies.push(makeEnemy('beetle', x, y));
+    else if (ch === 's') L.enemies.push(makeEnemy('spiker', x, y));
+    else if (ch === 'h') L.enemies.push(makeEnemy('hopper', x, y));
+    else if (ch === 'c') L.enemies.push(makeEnemy('crow', x, y));
+    else if (ch === 't') L.enemies.push(makeEnemy('thrower', x, y));
+    else if (ch === 'k') L.enemies.push(makeEnemy('sledder', x, y));
+    else if (ch === 'i') { const e = makeEnemy('icicle', x, y); e.y = y; L.enemies.push(e); } // hangs from the top of its tile
+    else if (ch === 'o') L.coins.push({ x: x + 4, y: y + 4, w: 8, h: 8, taken: false });
+    else if (ch === '~') L.plats.push({ kind: 'side', x0: x, y0: y, x, y, w: 48, h: 6, dx: 0, dy: 0 });
+    else if (ch === '^') L.plats.push({ kind: 'lift', x0: x, y0: y, x, y, w: 48, h: 6, dx: 0, dy: 0 });
+    else if (ch === 'C') L.posts.push({ x: x + 4, y: y + T - 24, lit: false });
+    else if (ch === 'F') L.flag = { x: x + 7, top: T, bottom: (r + 1) * T, bannerY: T + 2 };
+    else if (ch === 'D') L.shrine = { x: x - 3, y: y + T - 20 };
+  }
+  return L;
+}
+function makeEnemy(kind, x, y) {
+  const size = { beetle: [12, 9], spiker: [12, 9], hopper: [10, 10], crow: [12, 8], thrower: [10, 12], sledder: [14, 9], icicle: [6, 10], ball: [6, 6] }[kind];
+  return { kind, y0: y + T - size[1], w: size[0], h: size[1], x: x + (T - size[0]) / 2, y: y + T - size[1], vx: 0, vy: 0, dir: -1,
+    active: false, grounded: false, flat: 0, dead: false, timer: 0.6, t: 0 };
+}
+const tileAt = (c, r) => (c < 0 || c >= COLS) ? 'X' : (r < 0 || r >= ROWS) ? '.' : state.L.grid[r][c];
+const solid = (c, r) => SOLID.has(tileAt(c, r));
+
+// ---- Moving bodies against the tiles -------------------------------------------------
+function moveX(e, dx) {
+  e.x += dx; let hitWall = false;
+  const r0 = Math.floor(e.y / T), r1 = Math.floor((e.y + e.h - 0.01) / T);
+  if (dx > 0) { const c = Math.floor((e.x + e.w - 0.01) / T); for (let r = r0; r <= r1; r++) if (solid(c, r)) { e.x = c * T - e.w; hitWall = true; break; } }
+  else if (dx < 0) { const c = Math.floor(e.x / T); for (let r = r0; r <= r1; r++) if (solid(c, r)) { e.x = (c + 1) * T; hitWall = true; break; } }
+  return hitWall;
+}
+// returns 'floor', 'head' (with the col bumped) or ''
+function moveY(e, dy, nudge = 0) {
+  e.y += dy;
+  const c0 = Math.floor(e.x / T), c1 = Math.floor((e.x + e.w - 0.01) / T);
+  if (dy > 0) {
+    const r = Math.floor((e.y + e.h - 0.01) / T);
+    for (let c = c0; c <= c1; c++) if (solid(c, r)) { e.y = r * T - e.h; return { hit: 'floor' }; }
+  } else if (dy < 0) {
+    const r = Math.floor(e.y / T); const cols = [];
+    for (let c = c0; c <= c1; c++) if (solid(c, r)) cols.push(c);
+    if (cols.length) {
+      if (nudge > 0 && cols.length === 1) { // clipped corners slide past instead of stopping the jump
+        const c = cols[0], left = (c + 1) * T - e.x, right = e.x + e.w - c * T;
+        if (c === c0 && left <= nudge && !solid(c + 1, r)) { e.x = (c + 1) * T; return { hit: '' }; }
+        if (c === c1 && right <= nudge && !solid(c - 1, r)) { e.x = c * T - e.w; return { hit: '' }; }
+      }
+      e.y = (r + 1) * T;
+      const mid = (e.x + e.w / 2) / T | 0;
+      return { hit: 'head', col: cols.includes(mid) ? mid : cols[0], row: r };
+    }
+  }
+  return { hit: '' };
+}
+
+// ---- Run state --------------------------------------------------------------------------
+function newRun() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  state = { t: 0, score: 0, coins: 0, lives: tune.lives, gained: '', checkpoint: null, level: LEVEL.name, callT: 0, calls: 0,
+    call: { who: 'caller', text: (LEVEL.caller && LEVEL.caller.start) || '' } };
+  startLife();
+}
+function startLife() {
+  state.L = buildLevel();
+  if (state.checkpoint) state.L.posts.forEach(p => { if (p.x <= state.checkpoint.x) p.lit = true; });
+  const s = state.checkpoint || state.L.start;
+  state.p = { x: s.x, y: s.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, grounded: true, coyote: 0, buffer: 0,
+    jumping: false, cut: false, lit: false, inv: 0, anim: 0, squash: 0, ride: null, chain: 0 };
+  state.time = LEVEL.time; state.dying = 0; state.goal = null; state.say = null; state.parts = []; state.pops = []; state.bumps = [];
+  state.cam = Math.max(0, Math.min(COLS * T - LW, s.x + 5 - LW * 0.45)); state.look = 0;
+  state.flash = 0;
+}
+function pop(s, x, y, color = '#fff3d6') { state.pops.push({ s, x, y, life: 0.9, color }); }
+function addScore(n, x, y) { state.score += n; if (x !== undefined) pop(String(n), x, y); }
+function dust(x, y, n, sp = 30) {
+  for (let i = 0; i < n; i++) state.parts.push({ x, y, vx: (rng() - 0.5) * sp * 2, vy: -rng() * sp, life: 0.3 + rng() * 0.2, max: 0.5, color: '#e8f0ff', g: 60 });
+}
+function sparks(x, y, n, color, sp = 80) {
+  for (let i = 0; i < n; i++) { const a = rng() * Math.PI * 2, s = sp * (0.4 + rng()); state.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.3 + rng() * 0.4, max: 0.7, color, g: 120 }); }
+}
+
+// ---- Blocks -----------------------------------------------------------------------------
+function bumpTile(c, r) {
+  const L = state.L, ch = tileAt(c, r);
+  if (ch === '#' || ch === 'X' || ch === 'U') { sfx.bump(); return; }
+  state.bumps.push({ c, r, t: 0 });
+  // whatever stands on the block is knocked off
+  for (const e of L.enemies) if (!e.dead && !e.flat && Math.abs(e.y + e.h - r * T) < 2 && e.x + e.w > c * T && e.x < c * T + T) {
+    e.dead = true; e.vy = -180; e.vx = (e.x + e.w / 2 > c * T + 8 ? 1 : -1) * 40; addScore(tune.score_stomp, e.x, e.y); events.push({ type: 'knock', kind: e.kind });
+  }
+  for (const k of L.coins) if (!k.taken && k.x >= c * T && k.x < c * T + T && k.y + k.h <= r * T && k.y + k.h > r * T - T) takeCoin(k, true);
+  if (ch === '?') {
+    L.grid[r][c] = 'U'; state.coins++; addScore(tune.score_coin, c * T + 4, r * T - 20);
+    state.parts.push({ coin: true, x: c * T + 4, y: r * T - 8, vx: 0, vy: -220, life: 0.45, max: 0.45, g: 900 });
+    sfx.coin(); events.push({ type: 'coin', from: 'block' });
+  } else if (ch === 'G') {
+    L.grid[r][c] = 'U'; L.items.push({ kind: 'gem', x: c * T + 3, y: r * T, w: 10, h: 9, rise: T - 7, t: 0 });
+    sfx.gemUp(); events.push({ type: 'gem-block' });
+  } else if (ch === 'B') {
+    if (state.p.lit) {
+      L.grid[r][c] = '.'; addScore(tune.score_brick);
+      for (let i = 0; i < 4; i++) state.parts.push({ brick: true, x: c * T + 4 + (i % 2) * 8, y: r * T + 4 + (i >> 1) * 8, vx: (i % 2 ? 60 : -60), vy: -200 + (i >> 1) * 60, life: 1.2, max: 1.2, g: 800 });
+      sfx.brk(); events.push({ type: 'brick' });
+    } else sfx.bump();
+  }
+}
+function takeCoin(k, fromBump = false) {
+  k.taken = true; state.coins++; addScore(tune.score_coin);
+  sparks(k.x + 4, k.y + 4, 6, '#bfe4ff', 50); sfx.coin(); events.push({ type: 'coin', from: fromBump ? 'bump' : 'pickup' });
+}
+
+// ---- The hero -------------------------------------------------------------------------
+const SAY = { got: 'Yaş mama gücü açıldı!', lost: 'Eyvah! Yaş mama gücü gitti!' }; // what Badem says, in a bubble over his head
+const SAY_TIME = 2.2; // s Badem's bubble stays up
+function say(str) { state.say = { text: str, t: 0 }; }
+function hurt() {
+  const p = state.p;
+  if (p.inv > 0 || state.dying || state.goal) return;
+  if (p.lit) { p.lit = false; p.inv = tune.hurt_invuln; sfx.hurt(); sparks(p.x + 5, p.y + 4, 14, '#ff8a3a'); say(SAY.lost); events.push({ type: 'hurt' }); }
+  else die('hit');
+}
+function die(cause) {
+  if (state.dying) return;
+  const p = state.p; state.dying = 1.4; state.cause = cause;
+  sparks(p.x + 5, p.y + 7, 26, '#ffe680', 120); sparks(p.x + 5, p.y + 7, 14, '#8a7860', 90);
+  sfx.die(); events.push({ type: 'die', cause });
+}
+function updateHero(dt) {
+  const p = state.p, L = state.L;
+  const dir = (held('ArrowRight', 'KeyD') ? 1 : 0) - (held('ArrowLeft', 'KeyA') ? 1 : 0);
+  const run = held(...RUN), jumpHeld = held(...JUMP);
+  const top = run ? tune.run_speed : tune.walk_speed;
+  const acc = (run ? tune.run_accel : tune.accel) * (p.grounded ? 1 : tune.air_control);
+  if (dir) {
+    p.face = dir;
+    if (p.vx * dir < 0) { p.vx += dir * tune.skid * (p.grounded ? 1 : tune.air_control) * dt; if (p.grounded && Math.abs(p.vx) > 40 && rng() < 0.3) { dust(p.x + 5, p.y + p.h, 1, 20); } }
+    else if (Math.abs(p.vx) < top) p.vx = Math.min(top, Math.abs(p.vx) + acc * dt) * dir;
+    else if (p.grounded) p.vx -= Math.sign(p.vx) * Math.min(Math.abs(p.vx) - top, tune.friction * dt); // let go of run: ease back down
+  } else if (p.grounded) {
+    const f = tune.friction * dt; p.vx = Math.abs(p.vx) <= f ? 0 : p.vx - Math.sign(p.vx) * f;
+  }
+  // jumping: buffered presses, a grace moment after leaving a ledge, higher when held
+  p.buffer = JUMP.some(pressed) ? tune.jump_buffer : Math.max(0, p.buffer - dt);
+  p.coyote = p.grounded ? tune.coyote_time : Math.max(0, p.coyote - dt);
+  if (p.buffer > 0 && p.coyote > 0) {
+    p.vy = -(tune.jump_speed + Math.abs(p.vx) * tune.jump_run_bonus);
+    p.grounded = false; p.coyote = 0; p.buffer = 0; p.jumping = true; p.cut = false; p.ride = null;
+    p.squash = -0.25; sfx.jump(); events.push({ type: 'jump' });
+  }
+  if (p.jumping && !jumpHeld && p.vy < 0 && !p.cut) { p.vy *= tune.jump_cut; p.cut = true; }
+  p.vy += (p.vy < 0 && jumpHeld && !p.cut ? tune.gravity_hold : tune.gravity_fall) * dt;
+  p.vy = Math.min(p.vy, tune.max_fall);
+
+  // riding a platform carries you
+  if (p.ride) { moveX(p, p.ride.dx); p.y = p.ride.y - p.h; }
+  moveX(p, p.vx * dt) && (p.vx = 0);
+  const fallV = p.vy, wasGrounded = p.grounded;
+  const res = moveY(p, p.vy * dt, tune.corner_nudge);
+  p.grounded = false;
+  if (res.hit === 'floor') { p.grounded = true; p.vy = 0; }
+  else if (res.hit === 'head') { p.vy = 0; p.cut = true; bumpTile(res.col, res.row); }
+  // one-way platforms: land on them from above
+  p.ride = null;
+  for (const pl of L.plats) {
+    const prevBottom = p.y + p.h - (fallV * dt) - pl.dy;
+    if (fallV >= 0 && p.x + p.w > pl.x && p.x < pl.x + pl.w && prevBottom <= pl.y + 1 && p.y + p.h >= pl.y) {
+      p.y = pl.y - p.h; p.vy = 0; p.grounded = true; p.ride = pl;
+    }
+  }
+  if (p.grounded) {
+    p.chain = 0;
+    if (!wasGrounded) { p.jumping = false; if (fallV > 120) { p.squash = Math.min(0.35, fallV / 900); dust(p.x + 5, p.y + p.h, 5); sfx.land(); } }
+  }
+  p.anim += Math.abs(p.vx) * dt;
+  p.squash *= Math.pow(0.0005, dt);
+  p.inv = Math.max(0, p.inv - dt);
+  if (p.y > ROWS * T + 24) die('fell');
+}
+
+// ---- Enemies ----------------------------------------------------------------------------
+const STOMPABLE = new Set(['beetle', 'hopper', 'crow', 'thrower', 'sledder']); // the rest hurt from every side
+function updateEnemies(dt) {
+  const p = state.p, L = state.L, thrown = [];
+  for (const e of L.enemies) {
+    e.t += dt;
+    if (e.dead) { e.vy += tune.gravity_fall * dt; e.x += e.vx * dt; e.y += e.vy * dt; continue; }
+    if (e.flat) { e.flat -= dt; if (e.flat <= 0) e.gone = true; continue; }
+    if (!e.active) { if (e.x < state.cam + LW + 24) e.active = true; else continue; }
+    if (e.kind === 'crow') { // flies left in a wave, through everything, until it leaves the screen
+      e.vx = e.dir * tune.crow_speed; e.x += e.vx * dt; e.y = e.y0 + Math.sin(e.t * tune.crow_wave_speed) * tune.crow_wave;
+      if (e.x < state.cam - 64) e.gone = true;
+    } else if (e.kind === 'ball') { // a snowball in flight: bursts on any block or after a while
+      e.vy += tune.gravity_fall * 0.45 * dt; e.x += e.vx * dt; e.y += e.vy * dt;
+      if (solid(Math.floor((e.x + e.w / 2) / T), Math.floor((e.y + e.h / 2) / T)) || e.t > 4) { e.gone = true; dust(e.x + e.w / 2, e.y + e.h / 2, 5, 40); }
+    } else if (e.kind === 'icicle') { // hangs until you pass beneath, shakes, then drops and shatters
+      if (!e.falling) { if (Math.abs((p.x + p.w / 2) - (e.x + e.w / 2)) < tune.icicle_trigger && p.y > e.y) { e.falling = true; e.shake = tune.icicle_shake; } }
+      else if (e.shake > 0) e.shake -= dt;
+      else { e.vy = Math.min(e.vy + tune.gravity_fall * dt, tune.max_fall); if (moveY(e, e.vy * dt).hit) { e.gone = true; dust(e.x + e.w / 2, e.y + e.h, 6, 50); sfx.brk(); } }
+    } else {
+      if (e.kind === 'beetle' || e.kind === 'spiker' || e.kind === 'sledder') {
+        const sp = { beetle: tune.beetle_speed, spiker: tune.spiker_speed, sledder: tune.sled_speed }[e.kind];
+        e.vx = e.dir * sp;
+        if (e.kind === 'spiker' && e.grounded) { // turn back at ledges
+          const c = Math.floor((e.dir > 0 ? e.x + e.w + 1 : e.x - 1) / T), r = Math.floor((e.y + e.h + 2) / T);
+          if (!solid(c, r)) { e.dir *= -1; e.vx = e.dir * sp; }
+        }
+      } else if (e.kind === 'thrower') { // stands, faces you, and lobs a snowball when you are near
+        e.dir = p.x > e.x ? 1 : -1; e.vx = 0; e.timer -= dt;
+        if (e.timer <= 0 && Math.abs(p.x - e.x) < tune.thrower_reach) {
+          e.timer = tune.thrower_wait; e.threw = 0.3;
+          const b = makeEnemy('ball', 0, 0); Object.assign(b, { x: e.x + e.w / 2 - 3, y: e.y - 4, vx: e.dir * tune.ball_speed, vy: -tune.ball_lift, active: true, dir: e.dir });
+          thrown.push(b);
+        }
+        if (e.threw > 0) e.threw -= dt;
+      } else { // hopper
+        e.dir = p.x > e.x ? 1 : -1;
+        if (e.grounded) {
+          e.vx = 0; e.timer -= dt;
+          if (e.timer <= 0 && Math.abs(p.x - e.x) < tune.hopper_reach) { e.vy = -tune.hopper_leap; e.vx = e.dir * tune.hopper_drift; e.timer = tune.hopper_wait; e.grounded = false; }
+        }
+      }
+      e.vy = Math.min(e.vy + tune.gravity_fall * dt, tune.max_fall);
+      if (moveX(e, e.vx * dt)) { e.dir *= -1; if (e.kind === 'hopper') e.vx = 0; }
+      const res = moveY(e, e.vy * dt);
+      e.grounded = res.hit === 'floor'; if (res.hit) e.vy = 0;
+    }
+    if (e.y > ROWS * T + 20) e.gone = true;
+    // touching the hero
+    if (e.gone || state.dying || state.goal) continue;
+    if (p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > e.y) {
+      const prevBottom = p.y + p.h - p.vy * dt;
+      if (STOMPABLE.has(e.kind) && p.vy > 0 && prevBottom <= e.y + 5) {
+        p.chain++; const pts = tune.score_stomp * Math.min(8, Math.pow(2, p.chain - 1));
+        addScore(pts, e.x, e.y - 6); sfx.stomp(p.chain);
+        if (e.kind === 'beetle') { e.flat = 0.5; } else { e.dead = true; e.vy = -120; e.vx = p.vx * 0.3; }
+        p.vy = -(held(...JUMP) ? tune.stomp_bounce_held : tune.stomp_bounce); p.jumping = true; p.cut = !held(...JUMP);
+        dust(e.x + e.w / 2, e.y, 4, 40); events.push({ type: 'stomp', kind: e.kind });
+      } else { hurt(); if (e.kind === 'ball') e.gone = true; }
+    }
+  }
+  L.enemies.push(...thrown);
+  L.enemies = L.enemies.filter(e => !e.gone && e.y < ROWS * T + 60);
+}
+
+// ---- Platforms, pickups, checkpoint and flag -------------------------------------------
+function updateWorld(dt) {
+  const L = state.L, p = state.p;
+  for (const pl of L.plats) {
+    const ox = pl.x, oy = pl.y;
+    if (pl.kind === 'side') pl.x = pl.x0 + Math.sin(state.t * tune.platform_speed / tune.platform_range) * tune.platform_range;
+    else { // up and down, resting a moment at the top and the bottom
+      const u = (1 - Math.cos(state.t * tune.platform_speed / (tune.lift_range / 2))) / 2;
+      pl.y = pl.y0 - Math.max(0, Math.min(1, u * 1.4 - 0.2)) * tune.lift_range;
+    }
+    pl.dx = pl.x - ox; pl.dy = pl.y - oy;
+  }
+  for (const k of L.coins) if (!k.taken && p.x < k.x + k.w && p.x + p.w > k.x && p.y < k.y + k.h && p.y + p.h > k.y) takeCoin(k);
+  for (const it of L.items) {
+    it.t += dt;
+    if (it.rise > 0) { const d = Math.min(it.rise, 18 * dt); it.y -= d; it.rise -= d; continue; }
+    if (p.x < it.x + it.w && p.x + p.w > it.x && p.y < it.y + it.h && p.y + p.h > it.y) {
+      it.taken = true; p.lit = true; addScore(tune.score_gem, it.x, it.y - 6); sfx.gem(); sparks(it.x + 5, it.y + 4, 18, '#ff8a3a'); state.flash = 0.25; say(SAY.got);
+      events.push({ type: 'gem' });
+    }
+  }
+  L.items = L.items.filter(i => !i.taken);
+  for (const post of L.posts) if (!post.lit && p.x > post.x) {
+    post.lit = true; state.checkpoint = { x: post.x, y: post.y + 24 - 14 }; callAgain(); sfx.check(); sparks(post.x + 4, post.y + 4, 16, '#ffe680'); pop('KAYIT NOKTASI', post.x - 22, post.y - 8, '#ffe680');
+    events.push({ type: 'checkpoint' });
+  }
+  for (const b of state.bumps) b.t += dt;
+  state.bumps = state.bumps.filter(b => b.t < 0.2);
+  // the flag
+  const f = L.flag;
+  if (f && !state.goal && !state.dying && p.x + p.w >= f.x - 8) { // the pole, or its stone base
+    const frac = Math.max(0, Math.min(1, (f.bottom - (p.y + p.h)) / (f.bottom - f.top)));
+    const pts = Math.max(100, Math.round(frac * tune.score_flag_top / 100) * 100);
+    addScore(pts, f.x + 4, p.y); p.x = f.x - p.w + 2; p.vx = 0; p.vy = 0; p.face = 1;
+    state.goal = { phase: 'slide', t: 0, pts, t0: state.t }; state.boomed = {}; sfx.flag(); events.push({ type: 'flag', pts });
+  }
+}
+function updateGoal(dt) {
+  const g = state.goal, p = state.p, f = state.L.flag;
+  g.t += dt;
+  if (g.phase === 'slide') {
+    p.y = Math.min(f.bottom - p.h, p.y + 120 * dt); f.bannerY = Math.min(f.bottom - 12, f.bannerY + 120 * dt);
+    if (p.y >= f.bottom - p.h && f.bannerY >= f.bottom - 12) { g.phase = 'walk'; p.x = f.x + 4; p.vy = -60; }
+  } else if (g.phase === 'walk') {
+    p.vx = tune.walk_speed; p.face = 1;
+    p.vy = Math.min(p.vy + tune.gravity_fall * dt, tune.max_fall);
+    moveX(p, p.vx * dt); const r = moveY(p, p.vy * dt); if (r.hit === 'floor') p.vy = 0; p.grounded = r.hit === 'floor';
+    p.anim += p.vx * dt;
+    if (!state.L.shrine || p.x >= state.L.shrine.x + 6) { g.phase = 'tally'; p.vx = 0; p.hidden = true; }
+  } else if (g.phase === 'tally') {
+    if (state.time > 0) { const d = Math.min(state.time, 90 * dt); state.time -= d; state.score += Math.round(d * tune.score_time); if ((g.t * 30 | 0) % 2) sfx.tick(); }
+    else if (!g.done) { g.done = g.t; state.time = 0; }
+    else if (g.t - g.done > 1.2) {
+      state.gained = `Badem evine ulaştı! Puan ${state.score}`; events.push({ type: 'clear', score: state.score }); scene = 'results';
+    }
+  }
+}
+
+function playUpdate(dt) {
+  if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+  state.t += dt;
+  for (const q of state.parts) { q.vy += (q.g || 0) * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
+  state.parts = state.parts.filter(q => q.life > 0);
+  for (const q of state.pops) { q.y -= 24 * dt; q.life -= dt; }
+  state.pops = state.pops.filter(q => q.life > 0);
+  if (state.say) state.say.t += dt;
+  state.flash = Math.max(0, state.flash - dt);
+  if (state.dying) {
+    state.dying -= dt;
+    if (state.dying <= 0) {
+      state.lives--;
+      if (state.lives <= 0) { state.gained = 'Badem eve dönemedi'; events.push({ type: 'gameover', score: state.score }); scene = 'over'; }
+      else startLife();
+    }
+    updateEnemies(dt); return;
+  }
+  if (state.goal) { updateWorld(dt); updateGoal(dt); camera(dt); celebrationSound(); return; }
+  state.time -= dt * tune.time_scale; state.callT += dt;
+  if (state.time <= 0) { state.time = 0; die('time'); }
+  updateWorld(dt);
+  updateHero(dt);
+  updateEnemies(dt);
+  camera(dt);
+}
+function camera(dt) {
+  const p = state.p;
+  // look-ahead follows how fast you are actually moving, and eases in slowly, so turning
+  // around on the spot does not swing the view
+  const want = Math.max(-1, Math.min(1, p.vx / tune.walk_speed)) * tune.look_ahead;
+  state.look += (want - state.look) * Math.min(1, tune.look_ease * dt);
+  // the hero can move inside a small dead zone before the camera follows
+  const focus = p.x + p.w / 2 + state.look, centre = state.cam + LW * 0.45;
+  let target = state.cam;
+  if (focus > centre + tune.camera_deadzone) target = focus - tune.camera_deadzone - LW * 0.45;
+  else if (focus < centre - tune.camera_deadzone) target = focus + tune.camera_deadzone - LW * 0.45;
+  state.cam += (target - state.cam) * Math.min(1, tune.camera_ease * dt);
+  state.cam = Math.max(0, Math.min(COLS * T - LW, state.cam));
+}
+
+// ---- Drawing the world ------------------------------------------------------------------
+const BG_SPAN = 2912; // the camera range the skyline was laid out for; longer levels scroll it more slowly
+function drawSky(cam, t) {
+  lx.setTransform(D, 0, 0, D, 0, 0); // world pixels; with D = 2 each is 2x2 in the buffer
+  if (COLS) cam = cam * BG_SPAN / Math.max(BG_SPAN, COLS * T - LW);
+  const g = lx.createLinearGradient(0, 0, 0, LH);
+  g.addColorStop(0, '#080c26'); g.addColorStop(0.5, '#1a2556'); g.addColorStop(0.85, '#34497e'); g.addColorStop(1, '#5a70a6');
+  lx.fillStyle = g; lx.fillRect(0, 0, LW, LH);
+  lx.save(); lx.translate(0, LH - BG_H); // everything below is laid out for a 216 px tall view
+  // stars, twinkling
+  for (let i = 0; i < 44; i++) {
+    const x = ((i * 97 + 13) % 420 - cam * 0.02 + 420) % 420 - 18, y = (i * 53) % 90 + 3;
+    lx.fillStyle = (i + (t * 1.5 | 0)) % 9 ? '#dfe8ff' : '#fff1a8'; if ((i + (t * 2 | 0)) % 7) lx.fillRect(x | 0, y, 1, 1);
+  }
+  // the moon
+  const mx = Math.round(LW * 0.76 - cam * 0.03), my = 40;
+  lx.globalAlpha = 0.3; lx.drawImage(GLOW.cyan, mx - 56, my - 56, 112, 112); lx.globalAlpha = 1;
+  lx.fillStyle = '#f4f0dc'; for (let dy = -13; dy <= 13; dy++) { const w = Math.round(Math.sqrt(169 - dy * dy)); lx.fillRect(mx - w, my + dy, w * 2, 1); }
+  lx.fillStyle = '#d8d2bc'; lx.fillRect(mx - 5, my - 4, 4, 3); lx.fillRect(mx + 3, my + 3, 3, 3); lx.fillRect(mx - 2, my + 6, 2, 2);
+  if (scene !== 'title') firework2027(Math.round(110 - cam * 0.015), 50, t); // kept off the title screen, where it would sit behind the title
+  celebration(t); // once Badem reaches the tree, big fireworks over the whole sky
+  // Ankara on a snowy night: far landmarks on the hills, then near streets with apartments and Aspava shops
+  ankaraFar(cam * 0.15, t);
+  hills(cam * 0.35, 174, 14, 0.021, '#1e2a52', '#b8c8ec', 'ankara', t);
+  lx.restore();
+  snow(cam, t, 0.3, 46, 1, 'rgba(230,238,255,0.7)'); // far snowfall, behind the world
+}
+// A huge New Year firework over the city that spells 2027: a rocket climbs, bursts into a ring of
+// sparks, and the sparks hang as giant twinkling digits before fading; it repeats every FW_CYCLE s.
+const FW_CYCLE = 7, FW_CELL = 7, FW_COLORS = ['#ffd24a', '#ff5a5a', '#5fe0ff', '#ff8ad8'];
+function firework2027(cx, cy, t) {
+  const p = (t % FW_CYCLE) / FW_CYCLE, txt = '2027', S = FW_CELL;
+  if (p < 0.1) { // the rocket going up, with its trail
+    const y = Math.round(150 - (150 - cy) * (p / 0.1));
+    for (let k = 0; k < 8; k++) rect(k ? '#ff9a3a' : '#fff8d0', cx, y + k * 2, 1, k ? 1 : 2);
+    return;
+  }
+  const q = (p - 0.1) / 0.9, fade = q > 0.85 ? 1 - (q - 0.85) / 0.15 : 1;
+  lx.globalAlpha = 0.45 * fade; lx.drawImage(GLOW.gold, cx - 70, cy - 45, 140, 90); lx.globalAlpha = fade;
+  const r = Math.min(1, q / 0.25);                                     // the ring of sparks flying out, then drooping
+  for (let a = 0; a < 28; a++) {
+    const g = a / 28 * Math.PI * 2, R = 20 + 48 * r;
+    for (let k = 0; k < 3; k++) {
+      const rr = R - k * 5, x = Math.round(cx + Math.cos(g) * rr), y = Math.round(cy + Math.sin(g) * rr * 0.75 + q * q * 14);
+      if ((a + k + (t * 6 | 0)) % 4) rect(FW_COLORS[a & 3], x, y, 1, 1);
+    }
+  }
+  const w = txt.length * 3 * S + (txt.length - 1) * S, grow = Math.min(1, q / 0.2);
+  let x0 = cx - (w >> 1);
+  [...txt].forEach((ch, d) => {                                        // the digits, made of sparks
+    glyph(ch).split('|').forEach((row, ry) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') {
+      const bx = x0 + i * S, by = cy - Math.round(2.5 * S) + ry * S + Math.round(q * q * 6);
+      for (let oy = 0; oy < S; oy += 2) for (let ox = (oy >> 1) & 1; ox < S; ox += 2) { // a dense lattice of sparks per cell
+        const k = ox + oy * 3 + i * 5 + ry * 7 + d;
+        const sx = Math.round(cx + (bx + ox - cx) * grow), sy = Math.round(cy + (by + oy - cy) * grow);
+        if ((k + (t * 8 | 0)) % 6) rect(k % 5 ? FW_COLORS[d & 3] : '#fff8d0', sx, sy, 2, 2);
+      }
+    } });
+    x0 += 4 * S;
+  });
+  lx.globalAlpha = 1;
+}
+// The celebration: once Badem reaches the tree, big fireworks burst all over the sky, again and
+// again, through the tally and the end screen. Each burst: where across the view (0..1), how high,
+// its radius in world pixels, two colours, how often it repeats (s) and when it first goes (s).
+const CEL = [
+  [0.50, 34, 78, ['#ffd24a', '#fff8d0'], 2.4, 0.2],
+  [0.18, 46, 62, ['#ff5a5a', '#ffd24a'], 2.1, 0.8],
+  [0.84, 40, 66, ['#5fe0ff', '#ffffff'], 2.3, 1.3],
+  [0.34, 70, 50, ['#ff8ad8', '#c86aff'], 1.9, 1.8],
+  [0.68, 66, 56, ['#5fe07a', '#fff1a8'], 2.2, 0.5],
+  [0.06, 24, 46, ['#ff9a3a', '#ffd24a'], 2.6, 2.2],
+  [0.95, 22, 48, ['#c86aff', '#5fe0ff'], 2.5, 1.0],
+];
+const CEL_RISE = 0.16; // the part of each cycle the rocket spends climbing
+function celebrationAt(b, i) { // this burst's round and how far through it (0..1), or null before it starts
+  const u = state.t - state.goal.t0 - b[5]; if (u < 0) return null;
+  const n = Math.floor(u / b[4]), jig = (n * 37 + i * 11) % 9 - 4; // each round lands a little apart
+  return { n, p: (u % b[4]) / b[4], cx: Math.round(b[0] * LW + jig * 5), cy: b[1] + jig };
+}
+function celebrationSound() {
+  if (!state.goal || state.goal.t0 === undefined) return;
+  CEL.forEach((b, i) => { const c = celebrationAt(b, i), key = c && i + ':' + c.n; if (c && c.p >= CEL_RISE && !state.boomed[key]) { state.boomed[key] = 1; sfx.boom(i); } });
+}
+function celebration(t) {
+  if (!state.goal || state.goal.t0 === undefined || scene === 'title') return;
+  CEL.forEach((b, i) => {
+    const c = celebrationAt(b, i); if (!c) return;
+    const [, , R, cols] = b, { cx, cy, p } = c;
+    if (p < CEL_RISE) { // the rocket climbing, with a sparkling trail
+      const y = Math.round(200 - (200 - cy) * (p / CEL_RISE));
+      for (let k = 0; k < 10; k++) if (k < 2 || (k + (t * 20 | 0)) % 3) rect(k ? '#ff9a3a' : '#fff8d0', cx + (k & 1 ? 0 : (k % 3) - 1) * (k > 4 ? 1 : 0), y + k * 2, k ? 1 : 2, k ? 1 : 2);
+      return;
+    }
+    const q = (p - CEL_RISE) / (1 - CEL_RISE), r = 1 - Math.pow(1 - q, 3), fade = q > 0.55 ? Math.max(0, 1 - (q - 0.55) / 0.45) : 1;
+    if (q < 0.25) { lx.globalAlpha = (0.25 - q) * 0.5; rect('#fff1d0', 0, -40, LW, BG_H + 40); } // the sky lights up
+    lx.globalAlpha = 0.7 * fade * (1 - q * 0.6); lx.drawImage(GLOW.gold, cx - R * 1.6, cy - R * 1.3, R * 3.2, R * 2.6);
+    lx.globalAlpha = fade;
+    const rays = 40;
+    for (let a = 0; a < rays; a++) {
+      const g = a / rays * Math.PI * 2 + i, drop = q * q * 22;
+      for (let k = 0; k < 5; k++) { // each ray: a bright head and a fading trail behind it
+        const rr = R * r - k * 5 * r; if (rr < 0) break;
+        const x = Math.round(cx + Math.cos(g) * rr), y = Math.round(cy + Math.sin(g) * rr * 0.85 + drop * (1 - k * 0.12));
+        if (k && (a + k + (t * 12 | 0)) % 3 === 0) continue; // twinkle
+        rect(k === 0 ? (q > 0.4 && (a + (t * 10 | 0)) % 2 ? cols[1] : '#ffffff') : cols[(a + k) & 1], x, y, k ? 1 : 2, k ? 1 : 2);
+      }
+      if (a % 2 === 0) { const rr = R * r * 0.5; rect(cols[1], Math.round(cx + Math.cos(g + 0.08) * rr), Math.round(cy + Math.sin(g + 0.08) * rr * 0.85 + drop * 0.6), 1, 1); } // an inner ring
+    }
+    lx.globalAlpha = 1;
+  });
+}
+function ridge(wx, amp, f) { return Math.sin(wx * f) * amp * 0.6 + Math.sin(wx * f * 2.3 + 1) * amp * 0.4; }
+
+// ---- Ankara skyline (background only; positions are in the far layer's own pixels) ----------
+// Each landmark sits at a fixed spot along the far layer, which scrolls ~440 px over the level,
+// so you pass the castle at the start, Atakule and Kocatepe midway and Anıtkabir near the flag.
+const FAR = { base: 142, bigtree: 18, castle: 80, hacibayram: 148, wheel: 222, emek: 300, mosque: 382, tbmm: 476, anitkabir: 600, atakule: 720 };
+function bump(wx, at, h, w) { const d = (wx - at) / w; return h * Math.exp(-d * d); }
+function farGround(wx) { return Math.round(FAR.base - ridge(wx, 8, 0.017) - bump(wx, FAR.castle, 26, 46) - bump(wx, FAR.anitkabir, 16, 70)); }
+function rect(c, x, y, w, h) { lx.fillStyle = c; lx.fillRect(x, y, w, h); }
+function flagTR(x, y, t) { // a tiny Turkish flag waving on a pole: red with a white crescent and star
+  rect('#9aa6c8', x, y, 1, 12);
+  const wave = (t * 3 | 0) % 2;
+  rect('#d8202c', x + 1, y, 7, 5); rect('#d8202c', x + 8, y + wave, 1, 4);
+  rect('#ffffff', x + 3, y + 1, 1, 3); rect('#ffffff', x + 4, y + 1, 1, 1); rect('#ffffff', x + 4, y + 3, 1, 1); rect('#ffffff', x + 6, y + 2, 1, 1);
+}
+function ankaraFar(off, t) {
+  const dark = '#33447c', line = '#24346a', snowC = '#b8c8ec', stone = '#9aa0c2', lit = '#ffcf70';
+  for (let x = 0; x < LW; x++) { const y = farGround(x + off); rect(dark, x, y, 1, LH); rect('#8ea4d4', x, y, 1, 2); }
+  const sx = wx => Math.round(wx - off), on = wx => sx(wx) > -70 && sx(wx) < LW + 70;
+  // little old Ankara houses (with warm windows) scattered on the far slopes
+  for (let wx = 10; wx < 860; wx += 19) {
+    const room = { castle: 30, hacibayram: 18, wheel: 20, emek: 14, mosque: 24, tbmm: 36, anitkabir: 48, atakule: 9, bigtree: 24 };
+    if (Object.keys(room).some(k => Math.abs(wx - FAR[k]) < room[k]) || !on(wx)) continue;
+    const x = sx(wx), y = farGround(wx) + 2, h = 5 + (wx * 7) % 4;
+    rect(line, x - 4, y - h, 8, h); rect(snowC, x - 5, y - h - 1, 10, 1);
+    if ((wx * 13) % 3) rect(lit, x - 2, y - h + 2, 1, 1); if ((wx * 11) % 4) rect(lit, x + 1, y - h + 2, 1, 1);
+  }
+  // Hacı Bayram Camii with its single minaret, and the old columns of the Augustus Temple beside it
+  if (on(FAR.hacibayram)) {
+    const x = sx(FAR.hacibayram), y = farGround(FAR.hacibayram) + 2;
+    rect(line, x - 8, y - 9, 17, 9);
+    for (let dy = 0; dy <= 6; dy++) { const w = Math.round(Math.sqrt(36 - dy * dy)); rect(line, x - w, y - 9 - dy, w * 2 + 1, 1); }
+    rect(snowC, x - 3, y - 15, 7, 1); rect(lit, x - 5, y - 6, 1, 2); rect(lit, x - 1, y - 6, 1, 2); rect(lit, x + 3, y - 6, 1, 2);
+    rect(line, x + 10, y - 30, 2, 30); rect(lit, x + 9, y - 21, 4, 1); rect(line, x + 10, y - 35, 1, 5); rect(snowC, x + 10, y - 35, 1, 1);
+    [[-18, 12], [-15, 9], [-12, 12], [-21, 6]].forEach(([dx, h]) => { rect(stone, x + dx, y - h, 2, h); rect(snowC, x + dx, y - h - 1, 2, 1); });
+    rect(stone, x - 19, y - 13, 9, 1);                                                  // a fallen lintel on the temple columns
+  }
+  // Gençlik Parkı: the big ferris wheel, its lights turning slowly
+  if (on(FAR.wheel)) {
+    const x = sx(FAR.wheel), y = farGround(FAR.wheel) + 2, R = 17, cy = y - R - 6, a0 = t * 0.25;
+    for (let k = 0; k < 2; k++) for (let d = 0; d < R + 6; d++) rect(line, x + (k ? 1 : -1) * Math.round(d * 0.35), cy + d, 1, 1); // the legs
+    for (let i = 0; i < 8; i++) { const a = a0 + i * Math.PI / 4; for (let r = 2; r < R; r += 2) rect(line, x + Math.round(Math.cos(a) * r), cy + Math.round(Math.sin(a) * r), 1, 1); }
+    for (let i = 0; i < 40; i++) { const a = a0 + i * Math.PI / 20; rect(i % 5 ? '#ffcf70' : BULBS[(i / 5) & 3], x + Math.round(Math.cos(a) * R), cy + Math.round(Math.sin(a) * R), 1, 1); }
+    for (let i = 0; i < 8; i++) { const a = a0 + i * Math.PI / 4; rect(BULBS[i & 3], x + Math.round(Math.cos(a) * R) - 1, cy + Math.round(Math.sin(a) * R) + 1, 3, 2); } // the cabins
+    rect(stone, x - 1, cy - 1, 3, 3);
+  }
+  // Emek İş Hanı: Kızılay's tall office slab on its low base, rows of lit windows
+  if (on(FAR.emek)) {
+    const x = sx(FAR.emek), y = farGround(FAR.emek) + 2;
+    rect(line, x - 13, y - 9, 27, 9); rect(snowC, x - 13, y - 10, 27, 1);
+    rect(line, x - 6, y - 62, 13, 53); rect(snowC, x - 6, y - 63, 13, 1); rect(stone, x - 6, y - 62, 1, 53);
+    for (let r = 0; r < 17; r++) for (let c = 0; c < 4; c++) if ((r * 5 + c * 3) % 7 > 2) rect((r + c) % 5 ? lit : '#9ff0ff', x - 4 + c * 3, y - 60 + r * 3, 2, 1);
+    for (let c = -12; c < 13; c += 4) rect(lit, x + c, y - 5, 2, 2);
+  }
+  // TBMM: the parliament's long stone building with its tall central block and a flag
+  if (on(FAR.tbmm)) {
+    const x = sx(FAR.tbmm), y = farGround(FAR.tbmm) + 2;
+    lx.globalAlpha = 0.25; lx.drawImage(GLOW.gold, x - 44, y - 40, 88, 48); lx.globalAlpha = 1;
+    rect(line, x - 34, y - 11, 69, 11); rect(snowC, x - 35, y - 12, 71, 1);             // the wings, with rows of lit offices
+    for (let i = -32; i <= 32; i += 3) if (Math.abs(i) > 9) { rect(lit, x + i, y - 9, 1, 2); if ((i + 33) % 2) rect(lit, x + i, y - 5, 1, 2); }
+    rect(stone, x - 8, y - 26, 17, 26); rect(snowC, x - 9, y - 27, 19, 1);
+    for (let i = -6; i <= 6; i += 3) rect('#4e5786', x + i, y - 23, 1, 14);
+    rect(lit, x - 2, y - 6, 5, 6);                                                      // the lit entrance
+    flagTR(x, y - 39, t);
+  }
+  // Ankara Kalesi: walls and round-topped towers on the hill, a flag on the keep
+  if (on(FAR.castle)) {
+    const x = sx(FAR.castle), y = farGround(FAR.castle) + 3;
+    rect(line, x - 26, y - 12, 52, 12);
+    for (let i = -26; i < 26; i += 3) rect(line, x + i, y - 14, 2, 2);         // crenellations
+    for (let i = -26; i < 26; i += 3) rect(snowC, x + i, y - 14, 2, 1);
+    [[-24, 18, 7], [-6, 26, 10], [14, 20, 8]].forEach(([dx, h, w]) => {           // towers, the middle one is the keep
+      rect(line, x + dx, y - h, w, h); rect(snowC, x + dx, y - h, w, 1);
+      for (let i = 0; i < w; i += 2) rect(line, x + dx + i, y - h - 2, 1, 2);
+      rect(lit, x + dx + (w >> 1), y - h + 5, 1, 2);
+    });
+    flagTR(x - 1, y - 38, t);
+  }
+  // Atakule: a slim tower with a glowing round head and a blinking light on its mast
+  if (on(FAR.atakule)) {
+    const x = sx(FAR.atakule), y = farGround(FAR.atakule) + 2;
+    rect(line, x - 4, y - 6, 9, 6); rect(line, x - 2, y - 66, 5, 62); rect(stone, x - 1, y - 66, 1, 60);
+    rect(line, x - 6, y - 76, 13, 2); rect(line, x - 7, y - 74, 15, 7); rect(line, x - 5, y - 67, 11, 2); // the head
+    rect(snowC, x - 6, y - 77, 13, 1);
+    for (let i = -6; i <= 6; i += 2) rect((i / 2 + (t * 2 | 0)) % 3 ? lit : '#9ff0ff', x + i, y - 72, 1, 3);  // lit restaurant ring
+    rect(line, x, y - 86, 1, 9);
+    if ((t * 1.2 | 0) % 2) { lx.globalAlpha = 0.6; lx.drawImage(GLOW.warm, x - 6, y - 92, 13, 13); lx.globalAlpha = 1; rect('#ff4a4a', x, y - 87, 1, 1); }
+  }
+  // Kocatepe Camii: a big dome with half domes and four tall minarets
+  if (on(FAR.mosque)) {
+    const x = sx(FAR.mosque), y = farGround(FAR.mosque) + 2;
+    rect(line, x - 18, y - 12, 37, 12);
+    for (let dy = 0; dy <= 13; dy++) { const w = Math.round(Math.sqrt(169 - dy * dy)); rect(line, x - w, y - 12 - dy, w * 2 + 1, 1); }
+    for (let dy = 0; dy <= 6; dy++) { const w = Math.round(Math.sqrt(36 - dy * dy)); rect(line, x - 14 - w, y - 12 - dy, w * 2 + 1, 1); rect(line, x + 14 - w, y - 12 - dy, w * 2 + 1, 1); }
+    for (let dy = 9; dy <= 13; dy++) { const w = Math.round(Math.sqrt(169 - dy * dy)); rect(snowC, x - w, y - 12 - dy, w * 2 + 1, 1); }
+    rect(stone, x, y - 29, 1, 3);                                                      // crescent finial
+    for (let i = -10; i <= 10; i += 4) rect(lit, x + i, y - 8, 1, 3);
+    [-21, -17, 17, 21].forEach(dx => {
+      const h = dx === -21 || dx === 21 ? 44 : 40;
+      rect(line, x + dx - 1, y - h, 2, h); rect(line, x + dx - 2, y - h + 12, 4, 1); rect(line, x + dx - 2, y - h + 22, 4, 1);
+      rect(lit, x + dx - 2, y - h + 11, 4, 1); rect(line, x + dx, y - h - 6, 1, 6); rect(snowC, x + dx, y - h - 6, 1, 1);
+    });
+  }
+  // Anıtkabir: the long colonnaded hall on its hill, floodlit, with wide steps and a flag
+  if (on(FAR.anitkabir)) {
+    const x = sx(FAR.anitkabir), y = farGround(FAR.anitkabir) + 3;
+    lx.globalAlpha = 0.35; lx.drawImage(GLOW.gold, x - 60, y - 50, 120, 60); lx.globalAlpha = 1;
+    rect(line, x - 40, y - 4, 81, 4); rect(stone, x - 40, y - 4, 81, 1);           // the terrace
+    for (let i = 0; i < 4; i++) rect(i % 2 ? line : stone, x - 14 + i, y - 8 + i, 29 - i * 2, 1); // the steps
+    rect(stone, x - 26, y - 22, 53, 14);                                             // the hall
+    for (let i = -24; i <= 24; i += 3) rect('#4e5786', x + i, y - 20, 1, 11);       // the columns' shadows
+    rect('#c9cde4', x - 28, y - 25, 57, 3); rect(line, x - 28, y - 22, 57, 1);       // the flat roof
+    rect(snowC, x - 28, y - 26, 57, 1);
+    rect(line, x - 34, y - 14, 6, 10); rect(line, x + 29, y - 14, 6, 10);            // side wings
+    rect(snowC, x - 34, y - 15, 6, 1); rect(snowC, x + 29, y - 15, 6, 1);
+    flagTR(x + 38, y - 30, t);
+  }
+  if (on(FAR.bigtree)) { // a huuuge city Christmas tree towering over the skyline, beside Ankara Kalesi
+    const x = sx(FAR.bigtree), y = farGround(FAR.bigtree) + 2;
+    bigTree(lx, x, 36, y, t, true);
+  }
+}
+
+// Street-level Ankara places on the near layer, keyed by slot number (44 px slots; the near layer
+// scrolls ~1000 px over the level, so slots 0..31 are all seen). x, y: the slot's centre on the ground.
+const NEAR = {
+  5(x, y, t, cap) { // Ulus: the Zafer Anıtı, a horseman on a tall stone plinth
+    rect('#3a4470', x - 6, y - 16, 13, 16); rect(cap, x - 7, y - 17, 15, 1); rect('#2c355c', x - 8, y - 3, 17, 3);
+    const k = '#0e1430', b = '#6a5a3a', s = y - 17;
+    rect(k, x - 5, s - 8, 10, 4); rect(k, x + 4, s - 11, 2, 5); rect(k, x + 5, s - 12, 3, 2);         // horse body, neck, head
+    rect(k, x - 5, s - 4, 1, 4); rect(k, x - 3, s - 4, 1, 4); rect(k, x + 2, s - 4, 1, 4); rect(k, x + 4, s - 4, 1, 4);
+    rect(k, x - 6, s - 9, 2, 3);                                                                       // tail
+    rect(k, x - 1, s - 14, 3, 6); rect(k, x - 1, s - 16, 2, 2); rect(b, x + 2, s - 13, 1, 1);        // the rider
+    rect(cap, x - 5, s - 9, 9, 1); rect(cap, x - 1, s - 17, 2, 1);
+    lx.globalAlpha = 0.35; lx.drawImage(GLOW.warm, x - 14, y - 40, 28, 40); lx.globalAlpha = 1;
+  },
+  13(x, y, t, cap) { // Sıhhiye: the Hitit Güneş Kursu, the bronze sun disc with its stags, on a plinth
+    rect('#3a4470', x - 5, y - 10, 11, 10); rect(cap, x - 6, y - 11, 13, 1);
+    const br = '#c48a3c', dk = '#7a5424', cy = y - 18;
+    for (let a = 0; a <= 32; a++) { const g = Math.PI * a / 32; rect(br, x + Math.round(Math.cos(g) * 8), cy - Math.round(Math.sin(g) * 8), 1, 1); }
+    rect(br, x - 8, cy, 17, 1);
+    for (let i = -6; i <= 6; i += 3) rect(dk, x + i, cy - 6 + Math.abs(i) / 3, 1, 6 - Math.abs(i) / 3); // the lattice
+    rect(br, x - 1, cy - 2, 3, 2);
+    [[-4, 0], [0, 1], [4, 0]].forEach(([dx]) => { rect(dk, x + dx - 1, cy - 12, 3, 2); rect(dk, x + dx, cy - 14, 1, 2); rect(br, x + dx - 1, cy - 15, 1, 1); rect(br, x + dx + 1, cy - 15, 1, 1); }); // three stags on top
+    rect(dk, x - 9, cy - 2, 1, 2); rect(dk, x + 9, cy - 2, 1, 2);
+    lx.globalAlpha = 0.4; lx.drawImage(GLOW.gold, x - 14, cy - 18, 28, 28); lx.globalAlpha = 1;
+  },
+  20(x, y, t, cap) { // Kuğulu Park: a half-frozen pond with its swans and a bare snowy tree
+    rect('#8ea4d4', x - 16, y - 3, 32, 3); rect('#5a70a6', x - 13, y - 3, 22, 2); rect('#b8c8ec', x - 16, y - 4, 32, 1);
+    [[-8, 0], [3, 1]].forEach(([dx, f]) => {
+      const sxw = x + dx + ((t * 2 + f * 3) % 6 > 3 ? 1 : 0);
+      rect('#ffffff', sxw, y - 6, 5, 2); rect('#ffffff', sxw + (f ? 0 : 4), y - 9, 1, 3); rect('#ff9a3a', sxw + (f ? -1 : 5), y - 9, 1, 1);
+    });
+    rect('#2a2030', x + 14, y - 20, 2, 17);
+    [[-4, -16], [3, -14], [-3, -11], [4, -9]].forEach(([dx, dy]) => { rect('#2a2030', x + 15 + Math.min(0, dx), y + dy, Math.abs(dx), 1); rect(cap, x + 15 + Math.min(0, dx), y + dy - 1, Math.abs(dx), 1); });
+  },
+  27(x, y, t, cap) { // a simitçi: the glass-topped red simit cart with its lamp
+    lx.globalAlpha = 0.5; lx.drawImage(GLOW.warm, x - 14, y - 24, 28, 26); lx.globalAlpha = 1;
+    rect('#c8202c', x - 8, y - 9, 16, 6); rect('#ff6a5a', x - 8, y - 9, 16, 1);
+    rect('#bfe4ff', x - 7, y - 15, 14, 6); rect('#e8f4ff', x - 7, y - 15, 14, 1);
+    for (let i = 0; i < 4; i++) { rect('#b8742c', x - 6 + i * 3, y - 13 + (i % 2), 3, 3); rect('#3a2a1c', x - 5 + i * 3, y - 12 + (i % 2), 1, 1); } // simits
+    rect('#1a1a2a', x - 6, y - 3, 3, 3); rect('#1a1a2a', x + 3, y - 3, 3, 3); rect('#3a2a1c', x + 8, y - 8, 4, 1);
+    rect('#3a2a1c', x - 1, y - 19, 1, 4); rect('#ffe680', x - 2, y - 21, 3, 2);
+  },
+};
+
+// Ankara's big shopping malls (AVM), on the near layer: [slot, name, shape, colour of the lit name].
+// Each has its own shape, loosely after the real building (drawn from memory, not to scale):
+// Ankamall wide with a big glass arch; Armada a slim tower with a slanted crown; Panora a glass
+// dome; Next Level a tall wedge-topped tower over the mall; Kentpark long and low under a floating
+// canopy with wooden slats; Cepa stepped terraces.
+const MALLS = [
+  [21, 'ANKAMALL', 'arch', '#5fb8ff'],
+  [23, 'ARMADA', 'crown', '#ffd24a'],
+  [26, 'PANORA', 'dome', '#c86aff'],
+  [28, 'NEXT LEVEL', 'wedge', '#9ff0ff'],
+  [30, 'KENTPARK', 'canopy', '#5fe07a'],
+  [31, 'CEPA', 'terraces', '#ff9a3a'],
+];
+for (const [slot, name, shape, c] of MALLS) NEAR[slot] = (x, y, t, cap) => MALL_SHAPES[shape](x, y, t, cap, name, c);
+function mallName(name, c, x, top, w) { rect('#0c1230', x - (w >> 1), top, w, 7); sign(name, x - (textWidth(name) >> 1), top + 2, c); } // a dark band with the lit name
+function roofLights(l, y, w, t) { for (let k = 0; k < w; k += 3) if ((k + (t * 3 | 0)) % 4) rect(BULBS[(k / 3 | 0) & 3], l + k, y, 1, 1); }
+function litDoor(x, y) { lx.globalAlpha = 0.6; lx.drawImage(GLOW.warm, x - 10, y - 12, 20, 14); lx.globalAlpha = 1; rect('#ffcf70', x - 4, y - 6, 8, 6); rect('#3a2a1c', x, y - 6, 1, 6); }
+function glassTower(l, top, w, y, seed, lit) { // a dark glass tower with scattered lit windows
+  rect('#16224a', l, top, w, y - top);
+  for (let r = top + 3; r < y - 2; r += 3) for (let k = 1; k < w - 1; k += 2) if ((r + k + seed) % 5) rect((r + k) % 7 ? lit : '#e8f4ff', l + k, r, 1, 1);
+}
+const MALL_SHAPES = {
+  arch(x, y, t, cap, name, c) { // ANKAMALL: wide, two tan wings of small windows, a big glass arch in the middle
+    const w = 56, h = 22, l = x - 28, top = y - h;
+    rect('#5a4a3e', l, top, w, h); rect(cap, l - 1, top - 1, w + 2, 2);
+    for (let r = top + 9; r < y - 3; r += 4) for (let k = l + 2; k < l + w - 2; k += 4) if (Math.abs(k + 1 - x) > 11) rect((k + r) % 3 ? '#ffd88a' : '#2a2230', k, r, 2, 2);
+    for (let a = 0; a <= 20; a++) { const g = Math.PI * a / 20, ax = Math.round(Math.cos(g) * 10), ah = Math.round(Math.sin(g) * 9); rect('#2e4a8a', x + ax, y - 6 - ah, 1, 6 + ah); if (a % 4 === 0) rect('#9ff0ff', x + ax, y - 6 - ah, 1, 6 + ah); }
+    rect('#e8f4ff', x - 10, y - 6, 21, 1); mallName(name, c, x, top + 1, 44); litDoor(x, y); roofLights(l, top - 2, w, t);
+  },
+  crown(x, y, t, cap, name, c) { // ARMADA: a low glass mall and a slim tower whose crown slants up to a point
+    const tl = x + 2, tw = 14, tt = y - 58;
+    glassTower(tl, tt, tw, y, 7, '#ffd24a');
+    for (let k = 0; k < tw; k++) rect('#16224a', tl + k, tt - Math.round(k * 0.6), 1, Math.round(k * 0.6) + 1);           // the slanted crown
+    for (let k = 0; k < tw; k++) rect(cap, tl + k, tt - Math.round(k * 0.6) - 1, 1, 1);
+    rect('#ff3a3a', tl + tw - 1, tt - 11, 1, 2 + ((t * 2 | 0) % 2));
+    const w = 36, h = 14, l = x - 22, top = y - h;
+    rect('#1a2448', l, top, w, h); rect(cap, l - 1, top - 1, w + 2, 2); rect('#2e4a8a', l + 2, top + 8, w - 4, h - 8);
+    for (let k = l + 3; k < l + w - 3; k += 3) rect('#9ff0ff', k, top + 9, 1, h - 10);
+    mallName(name, c, l + (w >> 1), top + 1, 30); litDoor(l + (w >> 1), y); roofLights(l, top - 2, w, t);
+  },
+  dome(x, y, t, cap, name, c) { // PANORA: a pale stone box crowned by a big ribbed glass dome
+    const w = 42, h = 16, l = x - 21, top = y - h;
+    for (let a = 0; a <= 28; a++) { const g = Math.PI * a / 28, dx = Math.round(Math.cos(g) * 14), dh = Math.round(Math.sin(g) * 11); rect(a % 4 ? '#3a5a9a' : '#bfe4ff', x + dx, top - dh, 1, dh); }
+    for (let r = 1; r < 11; r += 4) { const hw = Math.round(14 * Math.sqrt(1 - (r / 11) ** 2)); rect('#bfe4ff', x - hw, top - r, hw * 2 + 1, 1); }
+    rect(cap, x - 5, top - 12, 11, 1); rect('#c86aff', x, top - 14, 1, 2);
+    rect('#4a4062', l, top, w, h); rect(cap, l - 1, top - 1, w + 2, 1);
+    for (let k = l + 2; k < l + w - 2; k += 5) rect('#6a5e86', k, top + 9, 3, h - 9);
+    mallName(name, c, x, top + 1, 32); litDoor(x, y); roofLights(l, top + 8, w, t);
+  },
+  wedge(x, y, t, cap, name, c) { // NEXT LEVEL: a tall tower with a sloping top and lit edges, rising from the mall
+    const tw = 16, tl = x - 20, tt = y - 64;
+    glassTower(tl, tt, tw, y, 3, '#9ff0ff');
+    for (let k = 0; k < tw; k++) { const d = Math.round((tw - k) * 0.5); rect('#16224a', tl + k, tt - d, 1, d); rect(cap, tl + k, tt - d - 1, 1, 1); } // the wedge top
+    rect('#9ff0ff', tl, tt - 8, 1, y - tt + 8); rect('#9ff0ff', tl + tw - 1, tt, 1, y - tt);                       // the LED edges
+    rect('#ff3a3a', tl, tt - 11, 1, 2 + ((t * 2 | 0) % 2));
+    const w = 46, h = 16, l = x - 18, top = y - h;
+    rect('#1a2448', l, top, w, h); rect(cap, l - 1, top - 1, w + 2, 2);
+    for (let r = top + 9; r < y; r += 2) rect(r % 4 ? '#2e4a8a' : '#5fb8ff', l + 2, r, w - 4, 1);                    // horizontal glass bands
+    mallName(name, c, l + (w >> 1), top + 1, 44); litDoor(l + (w >> 1), y); roofLights(l, top - 2, w, t);
+  },
+  canopy(x, y, t, cap, name, c) { // KENTPARK: long and low, wooden slats and glass under a thin floating roof
+    const w = 52, h = 14, l = x - 26, top = y - h;
+    rect('#24304e', l, top, w, h);
+    for (let k = l + 1; k < l + w - 1; k += 2) rect(((k - l) >> 3) % 2 ? '#8a5a3a' : '#2e4a8a', k, top + 2, 1, h - 2);  // slats and glass in turns
+    for (let k = l + 1; k < l + w - 1; k += 16) rect('#c8ccd4', k, top - 6, 1, 6);                                     // thin columns
+    rect('#d8dce6', l - 6, top - 8, w + 12, 2); rect(cap, l - 6, top - 9, w + 12, 1);                                  // the floating canopy
+    mallName(name, c, x, top - 15, 40); rect('#c8ccd4', x, top - 8, 1, 1);
+    [l - 3, l + w + 2].forEach(tx => { rect('#1f6a3a', tx - 2, y - 7, 5, 5); rect(cap, tx - 2, y - 8, 5, 1); rect('#4a3020', tx, y - 2, 1, 2); }); // two little trees
+    litDoor(x, y); roofLights(l - 6, top - 10, w + 12, t);
+  },
+  terraces(x, y, t, cap, name, c) { // CEPA: three stepped terraces with railings of lights
+    [[34, 8], [26, 7], [18, 7]].reduce((base, [w, h], i) => {
+      const l = x - (w >> 1), top = base - h;
+      rect(i % 2 ? '#5e5044' : '#6e5e4e', l, top, w, h); rect(cap, l - 1, top - 1, w + 2, 1);
+      for (let k = l + 2; k < l + w - 2; k += 3) rect((k + i) % 4 ? '#ffd88a' : '#2a2230', k, top + 2, 2, h - 4);
+      roofLights(l, top - 2, w, t); return top - 1;
+    }, y);
+    mallName(name, c, x, y - 32, 24); litDoor(x, y);
+  },
+};
+function slotHash(s) { let hsh = 0; for (const ch of s) hsh = (hsh * 31 + ch.charCodeAt(0)) & 255; return hsh; }
+
+// The goal: a huge decorated Christmas tree standing where the flag pole was. cx is its trunk
+// (the hero grabs it and slides down, as on a pole), top/bottom its height in pixels; lit makes
+// it blaze once you have reached it. Draws into any 2D context g, so the figures sheet can use it.
+function bigTree(g, cx, top, bottom, t, lit) {
+  const R = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const trunkH = Math.max(6, Math.round((bottom - top) * 0.08)), foot = bottom - trunkH, H = foot - top, tiers = 6, tierH = H / tiers;
+  const hwAt = y => { const d = (y - top) / H, k = ((y - top) % tierH) / tierH; return Math.round((2 + d * H * 0.2) * (0.55 + 0.45 * k)); };
+  if (lit) { g.globalAlpha = 0.5; g.drawImage(GLOW.gold, cx - H * 0.45, top - 10, H * 0.9, H + 20); g.globalAlpha = 1; }
+  R('#4a3020', cx - 4, foot - 2, 9, trunkH + 2); R('#6a4430', cx - 4, foot - 2, 3, trunkH + 2);        // the trunk
+  R('#c8202c', cx - 9, bottom - 5, 19, 5); R('#ffe680', cx, bottom - 5, 1, 5); R('#ffe680', cx - 9, bottom - 3, 19, 1); // a present at the foot
+  for (let y = top; y < foot; y++) {                                                                   // the branches, in six tiers
+    const hw = hwAt(y), k = ((y - top) % tierH) / tierH;
+    R('#123a30', cx - hw, y, hw * 2 + 1, 1); R('#1d5a3e', cx - hw, y, Math.max(1, hw - 1), 1);
+    if (k > 0.86) R('#e8f0ff', cx - hw, y, hw * 2 + 1, 1);                                               // snow along each tier's edge
+  }
+  for (let i = 0; i < tiers; i++) {                                                                    // gold tinsel draped across each tier
+    const y0 = Math.round(top + tierH * (i + 0.35)), y1 = Math.round(top + tierH * (i + 0.75)), hw = hwAt(y1);
+    for (let x = -hw + 1; x < hw; x++) { const y = Math.round(y0 + (y1 - y0) * (x + hw) / (2 * hw)); if (Math.abs(x) <= hwAt(y) - 1) R('#ffd24a', cx + x, y, 1, 1); }
+  }
+  const BALL = ['#ff4a4a', '#ffd24a', '#5fb8ff', '#e8f0ff', '#c86aff'];
+  for (let k = 0; k < Math.round(H / 4); k++) {                                                        // ornaments and blinking lights
+    const y = Math.round(top + 6 + (k * 4.3) % (H - 8)), hw = hwAt(y) - 2; if (hw < 2) continue;
+    const x = cx + Math.round(((k * 37 % 19) / 9 - 1) * hw);
+    if (k % 3 === 0) { R(BALL[k % 5], x - 1, y, 3, 3); R('#ffffff', x - 1, y, 1, 1); }
+    else if (lit || (k + (t * 3 | 0)) % 3) R(BULBS[k & 3], x, y, 1, 1);
+  }
+  g.globalAlpha = lit ? 0.9 : 0.6; g.drawImage(GLOW.gold, cx - 16, top - 22, 33, 33); g.globalAlpha = 1;   // the star on top
+  R('#ffe680', cx - 1, top - 12, 3, 13); R('#ffe680', cx - 6, top - 7, 13, 3); R('#ffe680', cx - 4, top - 10, 9, 7);
+  R('#fff8d0', cx - 1, top - 8, 3, 3);
+}
+
+let TREE_ICON = null; // a small copy of the goal tree for the figures sheet
+function treeIcon() {
+  if (!TREE_ICON) { TREE_ICON = document.createElement('canvas'); TREE_ICON.width = 40; TREE_ICON.height = 36; bigTree(TREE_ICON.getContext("2d"), 20, 12, 36, 0, true); }
+  return TREE_ICON;
+}
+
+// a 3x5 pixel font for shop signs
+// Capitals only, 5 rows tall; Turkish letters are a base letter plus a mark above or below.
+const FONT3 = {
+  A: '.#.|#.#|###|#.#|#.#', B: '##.|#.#|##.|#.#|##.', C: '.##|#..|#..|#..|.##', D: '##.|#.#|#.#|#.#|##.',
+  E: '###|#..|##.|#..|###', F: '###|#..|##.|#..|#..', G: '.##|#..|#.#|#.#|.##', H: '#.#|#.#|###|#.#|#.#',
+  I: '###|.#.|.#.|.#.|###', J: '..#|..#|..#|#.#|.#.', K: '#.#|#.#|##.|#.#|#.#', L: '#..|#..|#..|#..|###',
+  M: '#...#|##.##|#.#.#|#...#|#...#', N: '#..#|##.#|#.##|#..#|#..#', O: '.#.|#.#|#.#|#.#|.#.',
+  P: '##.|#.#|##.|#..|#..', R: '##.|#.#|##.|#.#|#.#', S: '###|#..|###|..#|###', T: '###|.#.|.#.|.#.|.#.',
+  U: '#.#|#.#|#.#|#.#|###', V: '#.#|#.#|#.#|#.#|.#.', W: '#...#|#...#|#.#.#|##.##|#...#', Y: '#.#|#.#|.#.|.#.|.#.',
+  X: '#.#|#.#|.#.|#.#|#.#', 0: '###|#.#|#.#|#.#|###', 2: '###|..#|###|#..|###', 7: '###|..#|..#|.#.|.#.', Z: '###|..#|.#.|#..|###', '.': '.|.|.|.|#', ' ': '.|.|.|.|.',
+};
+const MARKS = { Ç: ['C', 'below', [1]], Ş: ['S', 'below', [1]], Ğ: ['G', 'above', [0, 2]], İ: ['I', 'above', [1]], Ö: ['O', 'above', [0, 2]], Ü: ['U', 'above', [0, 2]] };
+function glyph(ch) { const m = MARKS[ch]; return FONT3[m ? m[0] : ch] || FONT3[' ']; }
+function textWidth(str) { return [...str].reduce((w, ch) => w + glyph(ch).indexOf('|') + 1, 0) - 1; }
+function sign(str, x, y, c) { // pixel text in the world buffer; y is the top of the capitals
+  lx.fillStyle = c;
+  for (const ch of str) {
+    const rows = glyph(ch).split('|'), m = MARKS[ch];
+    rows.forEach((row, r) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') lx.fillRect(x + i, y + r, 1, 1); });
+    if (m) for (const i of m[2]) lx.fillRect(x + i, m[1] === 'above' ? y - 2 : y + 5, 1, 1);
+    x += rows[0].length + 1;
+  }
+}
+// Street and neighbourhood signs of central Çankaya, in the blue of Ankara's street signs.
+// slot: which 44 px slot of the near layer the sign stands in (it scrolls ~1000 px over the level);
+// only plain apartment or empty slots, so no sign hides an Aspava shop, a tree or a NEAR place.
+// style: post (one post), twin (two posts, icicles), lamp (on a street lamp), arrow (pointing on), hang
+// (hanging from a bar), icy (snow piled on top). Mahalle signs are green, cadde signs blue.
+const STREETS = [ // wide names only in slots with no shop beside them (slot % 5 === 0)
+  [0, 'AZİZİYE', 'MAHALLESİ', 'lamp'], [3, 'AYRANCI', 'MAHALLESİ', 'twin'], [6, 'HOŞDERE', 'CADDESİ', 'post'], [8, 'CİNNAH', 'CADDESİ', 'arrow'],
+  [10, 'PORTAKAL ÇİÇEĞİ', 'CADDESİ', 'twin'], [15, 'TUNALI HİLMİ', 'CADDESİ', 'lamp'], [18, 'KAVAKLIDERE', 'MAHALLESİ', 'hang'],
+  [25, 'ZİYA GÖKALP', 'CADDESİ', 'icy'],
+];
+function streetSign(x, ground, name, kind, cap, style = 'post') {
+  const green = kind === 'MAHALLESİ', col = green ? '#1f6a4a' : '#1f4fa8', sub = green ? '#c8f0d8' : '#bfe4ff', pole = '#5a6488';
+  const w = Math.max(textWidth(name), textWidth(kind)) + 8, h = 20, top = ground - 3 - h - (style === 'hang' ? 4 : 0), l = x - (w >> 1);
+  if (style === 'post' || style === 'icy' || style === 'arrow') rect(pole, x - 1, top + h, 2, ground - top - h);
+  if (style === 'twin') { rect(pole, l + 3, top + h, 2, ground - top - h); rect(pole, l + w - 5, top + h, 2, ground - top - h); }
+  if (style === 'lamp') { // a street lamp beside the sign, which is bolted to it
+    const lp = l - 5; rect(pole, lp, top - 10, 2, ground - top + 10); rect(pole, lp, top + 3, 5, 1); rect(pole, lp, top + h - 4, 5, 1);
+    lx.globalAlpha = 0.6; lx.drawImage(GLOW.warm, lp - 10, top - 22, 22, 22); lx.globalAlpha = 1;
+    rect('#0c1230', lp - 2, top - 14, 6, 4); rect('#ffe680', lp - 1, top - 13, 4, 2); rect(cap, lp - 2, top - 15, 6, 1);
+  }
+  if (style === 'hang') { // hanging by two chains from a bar on a tall post
+    const pl = l - 4; rect(pole, pl, top - 8, 2, ground - top + 8); rect(pole, pl, top - 8, w + 6, 2); rect(cap, pl, top - 9, w + 6, 1);
+    for (const cx of [l + 4, l + w - 5]) for (let k = 0; k < 6; k += 2) rect('#aebfe0', cx, top - 6 + k, 1, 1);
+  }
+  rect('#0c1230', l - 1, top - 1, w + 2, h + 2); rect(col, l, top, w, h);
+  if (style === 'arrow') for (let dy = -1; dy <= h; dy++) { // the pointed end
+    const len = Math.round((h + 2) / 2 - Math.abs(dy - (h - 1) / 2)); if (len > 0) { rect('#0c1230', l + w, top + dy, len + 1, 1); rect(col, l + w, top + dy, len, 1); }
+  }
+  rect('#e8f0ff', l + 1, top + 1, w - 2, 1); rect('#e8f0ff', l + 1, top + h - 2, w - 2, 1); // the white border
+  rect('#e8f0ff', l + 1, top + 1, 1, h - 2); rect('#e8f0ff', l + w - 2, top + 1, 1, h - 2);
+  sign(name, x - (textWidth(name) >> 1), top + 5, '#ffffff');                              // marks sit at +3, cedillas at +10
+  sign(kind, x - (textWidth(kind) >> 1), top + 13, sub);
+  if (style === 'icy') { // a heap of snow and a fringe of icicles
+    for (let k = -1; k <= w; k++) rect(cap, l + k, top - 2 - ((k * 7) % 5 > 2 ? 1 : 0) - (Math.abs(k - w / 2) < w / 4 ? 1 : 0), 1, 2);
+    for (let k = l + 2; k < l + w - 1; k += 3) rect('#bfe4ff', k, top + h + 1, 1, 1 + (k % 4));
+  } else if (style !== 'hang') rect(cap, l - 1, top - 2, w + 2, 1);                       // snow on top
+  if (style === 'twin') for (let k = l + 7; k < l + w - 6; k += 4) rect('#bfe4ff', k, top + h + 1, 1, 1 + (k % 3));
+}
+// Shops along the near street, by slot (every 5th slot from 2 is a shop); others cycle through SHOP_CYCLE.
+const SHOP_AT = { 2: 'yildiz', 7: 'pastane', 12: 'aspava', 17: 'eczane', 22: 'bufe' };
+const SHOP_CYCLE = ['aspava', 'pastane', 'bufe', 'eczane'];
+function shopKind(n) { return SHOP_AT[n] || SHOP_CYCLE[((n / 5 | 0) % SHOP_CYCLE.length + SHOP_CYCLE.length) % SHOP_CYCLE.length]; }
+function shop(kind, n, x, y, cap) { // draws one shop with its centre at x on ground y; returns its roof line for the lights
+  const S = SHOPS[kind]; const l = x - (S.w >> 1), top = y - S.h;
+  rect(S.wall, l, top, S.w, S.h); rect(cap, l - 1, top - 1, S.w + 2, 2);
+  lx.globalAlpha = 0.5; lx.drawImage(GLOW[S.glow || 'warm'], l - 6, y - 18, S.w + 12, 22); lx.globalAlpha = 1;
+  S.draw(l, top, S.w, y, n);
+  return [l, top, l + S.w, top];
+}
+const SHOPS = {
+  aspava: { w: 34, h: 21, wall: '#141c3a', draw(l, top, w, y, n) { // red sign, striped awning, the döner spit in the window
+    for (let c = 0; c < 4; c++) if ((n * 3 + c) % 4) rect('#ffcf70', l + 3 + c * 8, top + 3, 3, 3);
+    rect('#c8202c', l + 4, y - 14, 26, 7); rect('#ff6a5a', l + 4, y - 14, 26, 1); sign('ASPAVA', l + 6, y - 13, '#ffffff');
+    for (let k = 0; k < w; k += 2) rect(k % 4 ? '#f4f0dc' : '#c8202c', l + k, y - 7, 2, 2);
+    rect('#ffcf70', l + 3, y - 5, 18, 5); rect('#8a5a2c', l + 8, y - 4, 2, 3); rect('#3a2a1c', l + 24, y - 5, 6, 5);
+  } },
+  yildiz: { w: 46, h: 32, wall: '#3a1c2a', draw(l, top, w, y) { // Yıldız Aspava: two storeys, a gold star sign, a green awning, a table outside
+    for (let c = 0; c < 5; c++) { rect('#ffcf70', l + 3 + c * 8, top + 3, 4, 4); rect('#3a1c2a', l + 5 + c * 8, top + 3, 1, 4); }
+    rect('#0c1230', l + 3, top + 10, w - 6, 8); rect('#ffd24a', l + 3, top + 10, w - 6, 1); rect('#ffd24a', l + 3, top + 17, w - 6, 1);
+    sign('YILDIZ', l + (w >> 1) - (textWidth('YILDIZ') >> 1), top + 12, '#ffd24a');
+    for (const sx of [l + 6, l + w - 8]) { rect('#ffe680', sx, top + 12, 1, 5); rect('#ffe680', sx - 2, top + 14, 5, 1); rect('#fff8d0', sx, top + 14, 1, 1); } // two gold stars
+    rect('#c8202c', l + 6, y - 13, w - 12, 7); rect('#ff6a5a', l + 6, y - 13, w - 12, 1); sign('ASPAVA', l + (w >> 1) - 11, y - 12, '#ffffff');
+    for (let k = 0; k < w; k += 2) rect(k % 4 ? '#f4f0dc' : '#1f7a4a', l + k, y - 6, 2, 2);  // green and white awning
+    rect('#ffcf70', l + 3, y - 4, 22, 4); rect('#8a5a2c', l + 9, y - 4, 2, 3); rect('#8a5a2c', l + 15, y - 4, 2, 3); rect('#3a2a1c', l + 29, y - 5, 7, 5);
+    rect('#f4f0dc', l + w + 2, y - 4, 6, 1); rect('#8a5a2c', l + w + 4, y - 3, 1, 3); rect('#ff9a3a', l + w + 3, y - 6, 1, 2); rect('#ff9a3a', l + w + 6, y - 6, 1, 2); // a table with two glasses of çay
+  } },
+  pastane: { w: 32, h: 21, wall: '#2a1a30', draw(l, top, w, y) { // pink sign and awning, cakes in the window
+    for (let c = 0; c < 4; c++) rect('#ffcf70', l + 3 + c * 8, top + 3, 3, 3);
+    rect('#c8306e', l + 2, y - 14, w - 4, 7); rect('#ff8ad8', l + 2, y - 14, w - 4, 1); sign('PASTANE', l + (w >> 1) - (textWidth('PASTANE') >> 1), y - 13, '#ffffff');
+    for (let k = 0; k < w; k += 2) rect(k % 4 ? '#ffffff' : '#ff8ad8', l + k, y - 7, 2, 2);
+    rect('#ffe8f0', l + 2, y - 5, 20, 5);
+    for (let c = 0; c < 3; c++) { rect('#c8803e', l + 4 + c * 6, y - 3, 4, 3); rect('#ffffff', l + 4 + c * 6, y - 4, 4, 1); rect('#ff4a4a', l + 5 + c * 6, y - 5, 1, 1); }
+    rect('#3a2a1c', l + 24, y - 5, 6, 5);
+  } },
+  eczane: { w: 30, h: 23, wall: '#20284a', glow: 'cyan', draw(l, top, w, y) { // the red E of a Turkish pharmacy, a white sign, a bright window
+    for (let c = 0; c < 3; c++) rect('#bff0e0', l + 4 + c * 9, top + 3, 4, 3);
+    rect('#f4f8ff', l + 2, y - 15, w - 4, 7); sign('ECZANE', l + (w >> 1) - (textWidth('ECZANE') >> 1), y - 14, '#e0303e');
+    rect('#0c1230', l + w, y - 20, 2, 1); rect('#f4f8ff', l + w + 1, y - 19, 7, 9); rect('#e0303e', l + w + 1, y - 19, 7, 1); sign('E', l + w + 3, y - 17, '#e0303e'); // the lit E sign on a bracket
+    rect('#bff0e0', l + 3, y - 7, 15, 7); for (let r = 0; r < 2; r++) rect('#5fb8a0', l + 3, y - 5 + r * 3, 15, 1);
+    rect('#9ff0ff', l + 21, y - 8, 6, 8); rect('#20284a', l + 24, y - 8, 1, 8);
+  } },
+  bufe: { w: 26, h: 18, wall: '#1f4fa8', draw(l, top, w, y) { // a small blue kiosk: yellow sign, newspapers, a cold drinks fridge
+    rect('#e8f0ff', l, top + 9, w, 1);
+    rect('#ffd24a', l + 2, top + 1, w - 4, 7); sign('BÜFE', l + (w >> 1) - (textWidth('BÜFE') >> 1), top + 2, '#1f2a6a');
+    rect('#ffcf70', l + 2, y - 8, 15, 5); for (let k = 0; k < 6; k++) rect(['#ff4a4a', '#5fe07a', '#5fb8ff', '#ffd24a'][k & 3], l + 3 + k * 2, y - 7, 1, 2);
+    rect('#f4f8ff', l + 2, y - 3, 6, 3); rect('#aebfe0', l + 3, y - 2, 4, 1); rect('#f4f8ff', l + 9, y - 3, 6, 3); rect('#aebfe0', l + 10, y - 2, 4, 1); // newspapers
+    rect('#9ff0ff', l + 19, y - 9, 5, 9); rect('#ff4a4a', l + 20, y - 7, 3, 1); rect('#ff4a4a', l + 20, y - 4, 3, 1);                     // the fridge
+  } },
+};
+const BULBS = ['#ff4a4a', '#5fe07a', '#ffd24a', '#5fb8ff'];
+function bulbs(x1, y1, x2, y2, t) { // a sagging string of blinking Christmas lights
+  const n = Math.max(2, Math.abs(x2 - x1) / 3 | 0);
+  for (let i = 1; i < n; i++) {
+    const f = i / n, x = Math.round(x1 + (x2 - x1) * f), y = Math.round(y1 + (y2 - y1) * f + Math.sin(f * Math.PI) * 5);
+    rect('#0c1230', x, y - 1, 1, 1);
+    if ((i + (t * 2 | 0)) % 4) rect(BULBS[(i + x1) % 4 & 3], x, y, 1, 1);
+  }
+}
+function hills(off, base, amp, f, color, cap, deco, t) {
+  for (let x = 0; x < LW; x++) {
+    const y = Math.round(base - ridge(x + off, amp, f));
+    lx.fillStyle = color; lx.fillRect(x, y, 1, LH); lx.fillStyle = cap; lx.fillRect(x, y, 1, 2);
+  }
+  if (deco !== 'ankara') return;
+  // Ankara streets: apartment blocks with lit windows, Aspava shops, Christmas trees, strings of lights
+  const SLOT = 44, gy = wx => Math.round(base - ridge(wx, amp, f)) + 4, roofs = [];
+  for (let i = -1; i < 11; i++) {
+    const n = Math.floor(off / SLOT) + i, wx = n * SLOT + 22, x = Math.round(wx - off), y = gy(wx), kind = ((n % 5) + 5) % 5;
+    if (NEAR[n]) { NEAR[n](x, y, t, cap); roofs.push(null); continue; }   // a street-level Ankara place
+    if (kind === 0) { roofs.push(null); continue; } // an open gap, so the landmarks show through
+    if (kind === 4) { // a Christmas tree with blinking lights and a star
+      for (let d = 0; d < 20; d++) { const w = Math.round(d * 0.35) + (d % 5 > 2 ? 1 : 0); rect('#123a30', x - w, y - 22 + d, w * 2 + 1, 1); if (d % 5 === 0) rect(cap, x - w, y - 22 + d, w * 2 + 1, 1); }
+      rect('#3a2a1c', x - 1, y - 2, 3, 3);
+      for (let k = 0; k < 9; k++) if ((k + (t * 3 | 0)) % 3) rect(BULBS[k & 3], x - 5 + (k * 5) % 11, y - 18 + k * 2, 1, 1);
+      lx.globalAlpha = 0.6; lx.drawImage(GLOW.gold, x - 6, y - 30, 13, 13); lx.globalAlpha = 1; rect('#ffe680', x, y - 25, 1, 3); rect('#ffe680', x - 1, y - 24, 3, 1);
+      roofs.push(null); continue;
+    }
+    if (kind === 2) { roofs.push(shop(shopKind(n), n, x, y, cap)); continue; } // a shop: see SHOPS below
+    // an apartment block (apartman): height and lit windows vary from slot to slot
+    const w = 18 + (n * 7 & 7), h = 16 + ((n * 13) & 7), l = x - (w >> 1);
+    rect('#141c3a', l, y - h, w, h); rect(cap, l - 1, y - h - 1, w + 2, 2);
+    for (let r = 0; r < (h - 6) / 5; r++) for (let c = 0; c < (w - 4) / 5; c++)
+      if (((n * 31 + r * 7 + c * 3) % 5) > 1) rect((r + c + n) % 6 ? '#ffcf70' : '#9ff0ff', l + 3 + c * 5, y - h + 4 + r * 5, 2, 2);
+    roofs.push([l, y - h, l + w, y - h]);
+  }
+  for (let i = 0; i + 1 < roofs.length; i++) { const a = roofs[i], b = roofs[i + 1]; if (a && b) bulbs(a[2], a[3] + 3, b[0], b[1] + 3, t); }
+  for (const [slot, name, kind, style] of STREETS) { const wx = slot * SLOT + 22, x = Math.round(wx - off); if (x > -60 && x < LW + 60) streetSign(x, gy(wx), name, kind, cap, style); }
+}
+function snow(cam, t, par, n, size, color) { // falling snow; drawn from the clock, so it never touches rng()
+  lx.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    const fall = 9 + (i * 37) % 17, y = ((i * 53 + t * fall) % (LH + 8)) - 4;
+    const x = (((i * 71 + 29) % (LW + 40)) - cam * par + Math.sin(t * 1.1 + i) * 4 + (LW + 40) * 8) % (LW + 40) - 20;
+    lx.fillRect(Math.round(x), Math.round(y), size, size);
+  }
+}
+function tileImg(ch, c, r, t) {
+  if (ch === '#') return tileAt(c, r - 1) === '#' ? ART.tiles.ground : ART.tiles.groundTop;
+  if (ch === 'X') return ART.tiles.stone;
+  if (ch === 'B') return ART.tiles.brick;
+  if (ch === '?' || ch === 'G') return (t * 3 | 0) % 2 ? ART.tiles.lantern2 : ART.tiles.lantern1;
+  if (ch === 'U') return ART.tiles.used;
+  return null;
+}
+function drawWorld() {
+  const L = state.L, cam = Math.round(state.cam), t = state.t, p = state.p;
+  drawSky(cam, t);
+  lx.save(); lx.translate(-cam, OY);
+  const c0 = Math.max(0, Math.floor(cam / T) - 1), c1 = Math.min(COLS - 1, c0 + Math.ceil(LW / T) + 2);
+  // bushes on open ground, placed by column so they never move
+  for (let c = c0; c <= c1; c++) if ((c * 7 + 3) % 11 === 0 && tileAt(c, 11) === '#' && tileAt(c, 10) === '.' && tileAt(c + 1, 10) === '.' && tileAt(c + 1, 11) === '#') lx.drawImage(ART.props.bush, c * T, 11 * T - 6);
+  if (L.shrine) lx.drawImage(ART.props.shrine, L.shrine.x, L.shrine.y);
+  for (let r = 0; r < ROWS; r++) for (let c = c0; c <= c1; c++) {
+    const img = tileImg(L.grid[r][c], c, r, t); if (!img) continue;
+    const b = state.bumps.find(b => b.c === c && b.r === r), off = b ? -Math.round(Math.sin(b.t / 0.2 * Math.PI) * 5) : 0;
+    lx.drawImage(img, c * T, r * T + off);
+  }
+  for (const pl of L.plats) for (let i = 0; i < pl.w; i += T) lx.drawImage(ART.tiles.platform, Math.round(pl.x + i), Math.round(pl.y));
+  // checkpoint posts and the flag
+  for (const post of L.posts) lx.drawImage(post.lit ? ART.props.postOn : ART.props.postOff, post.x, post.y);
+  if (L.flag) { const f = L.flag; bigTree(lx, f.x + 1, f.top + 4, f.bottom, t, !!state.goal); } // the goal: a huge Christmas tree
+  if (L.flag) { // the caller, waiting under the tree; she waves once Badem is near
+    { const k = carSpot(), im = ART.car.side; lx.drawImage(im, Math.round(k.x), Math.round(k.y), SW(im), SH(im)); } // the parked Mercedes A180
+    const c = callerSpot(), near = state.goal || Math.abs(state.p.x - c.x) < 150;
+    { const im = near && (t * 2.5 | 0) % 2 ? ART.caller.wave : ART.caller.idle; lx.drawImage(im, Math.round(c.x), Math.round(c.y), SW(im), SH(im)); }
+    const m = companionSpot();                                                      // and the man beside her, waving out of step
+    { const im = near && (t * 2.5 + 1 | 0) % 2 ? ART.companion.wave : ART.companion.idle; lx.drawImage(im, Math.round(m.x), Math.round(m.y), SW(im), SH(im)); }
+    { const k = turkeySpot(), im = ART.turkey.a; lx.drawImage(im, Math.round(k.x), Math.round(k.y), SW(im), SH(im)); // the turkey they hold up between them
+      for (const hx of [k.x + 0.5, k.x + SW(im) - 2]) { lx.fillStyle = '#16122a'; lx.fillRect(Math.round(hx) - 0.5, k.y + SH(im) - 4, 2.5, 3); lx.fillStyle = '#f2c79a'; lx.fillRect(Math.round(hx), k.y + SH(im) - 3.5, 1.5, 2); } } // their hands on the two ends of the platter
+  }
+  // coins and items
+  const coinF = ['a', 'b', 'c', 'b'][(t * 8 | 0) % 4];
+  for (const k of L.coins) if (!k.taken) lx.drawImage(ART.coin[coinF], k.x, k.y + Math.round(Math.sin(t * 3 + k.x) * 1));
+  for (const it of L.items) lx.drawImage(ART.gem.a, Math.round(it.x), Math.round(it.y + Math.sin(it.t * 4) * (it.rise > 0 ? 0 : 1)), SW(ART.gem.a), SH(ART.gem.a));
+  // enemies
+  for (const e of L.enemies) {
+    let img, sy = 1;
+    if (e.kind === 'beetle') img = e.flat ? ART.beetle.flat : ((e.t * 6 | 0) % 2 ? ART.beetle.walk1 : ART.beetle.walk2);
+    else if (e.kind === 'spiker') img = (e.t * 5 | 0) % 2 ? ART.spiker.walk1 : ART.spiker.walk2;
+    else if (e.kind === 'crow') img = (e.t * 6 | 0) % 2 ? ART.crow.a : ART.crow.b;
+    else if (e.kind === 'thrower') img = e.threw > 0 ? ART.thrower.throw : ART.thrower.idle;
+    else if (e.kind === 'sledder') img = ART.sledder.a;
+    else if (e.kind === 'icicle') img = ART.icicle.a;
+    else if (e.kind === 'ball') img = ART.ball.a;
+    else img = e.grounded ? ART.hopper.idle : ART.hopper.jump;
+    if (e.kind === 'hopper' && e.grounded && e.timer < 0.25) sy = 0.8; // crouch before a leap
+    let x = e.x + e.w / 2 - img.width / 2, y = e.y + e.h - img.height;
+    if (e.kind === 'icicle') { y = e.y; if (e.shake > 0) x += (e.t * 40 | 0) % 2 ? 1 : -1; }
+    if (e.kind === 'sledder') y += (e.t * 12 | 0) % 2;                       // bumps along the snow
+    if (e.dead) { lx.save(); lx.translate(Math.round(e.x + e.w / 2), Math.round(e.y + e.h / 2)); lx.scale(1, -1); lx.drawImage(img, -img.width / 2 | 0, -img.height / 2 | 0); lx.restore(); }
+    else spr(img, x, y, e.dir > 0, 1, sy);
+  }
+  // the hero
+  if (!state.dying && !p.hidden && !(p.inv > 0 && (t * 20 | 0) % 2)) {
+    let img = ART.hero.idle;
+    if (!p.grounded && !(state.goal && state.goal.phase === 'slide')) img = ART.hero.jump;
+    else if (Math.abs(p.vx) > 6) img = ((p.anim / 7) | 0) % 2 ? ART.hero.run1 : ART.hero.run2;
+    const sq = p.squash, sx = 1 + sq * 0.5, sy = 1 - sq * 0.6;
+    spr(img, p.x + p.w / 2 - SW(img) / 2, p.y + p.h - SH(img), p.face < 0, sx, sy);
+    if (p.lit) { const a = t * 5; lx.drawImage(ART.gem.a, Math.round(p.x + p.w / 2 - 5 + Math.cos(a) * 10), Math.round(p.y - 4 + Math.sin(a) * 4), SW(ART.gem.a), SH(ART.gem.a)); }
+  }
+  // particles
+  for (const q of state.parts) {
+    if (q.coin) { lx.drawImage(ART.coin[coinF], Math.round(q.x), Math.round(q.y)); continue; }
+    if (q.brick) { lx.fillStyle = '#1a1022'; lx.fillRect(Math.round(q.x) - 1, Math.round(q.y) - 1, 6, 6); lx.fillStyle = (q.x | 0) % 2 ? '#e0303e' : '#f4f8ff'; lx.fillRect(Math.round(q.x), Math.round(q.y), 4, 4); continue; }
+    lx.globalAlpha = Math.max(0, q.life / q.max); lx.fillStyle = q.color; lx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2); lx.globalAlpha = 1;
+  }
+  // light: lanterns, coins, the hero's lantern
+  lx.globalCompositeOperation = 'lighter';
+  for (let r = 0; r < ROWS; r++) for (let c = c0; c <= c1; c++) { const ch = L.grid[r][c]; if (ch === '?' || ch === 'G') glow('gold', c * T + 8, r * T + 8, 18 + Math.sin(t * 3) * 2); }
+  for (const k of L.coins) if (!k.taken) glow('cyan', k.x + 4, k.y + 4, 9);
+  for (const it of L.items) glow('cyan', it.x + 5, it.y + 4, 22);
+  for (const post of L.posts) if (post.lit) glow('warm', post.x + 4, post.y + 4, 30);
+  if (L.shrine) glow('warm', L.shrine.x + 11, L.shrine.y + 12, 46);
+  if (!state.dying && !p.hidden) { glow('warm', p.x + p.w / 2 + p.face * 5, p.y + 9, 34); }
+  lx.globalCompositeOperation = 'source-over';
+  lx.restore();
+  snow(cam, t, 1.2, 22, 2, 'rgba(244,248,255,0.85)'); // near snowfall, in front of the world
+  if (state.flash > 0) { lx.fillStyle = `rgba(110,245,235,${state.flash})`; lx.fillRect(0, 0, LW, LH); }
+}
+function present() { // the world buffer, scaled up crisp
+  ctx.setTransform(baseT); ctx.imageSmoothingEnabled = false; ctx.drawImage(lo, 0, 0, W, H); ctx.imageSmoothingEnabled = true;
+}
+function icon(img, x, y, s = 3) { ctx.imageSmoothingEnabled = false; ctx.drawImage(img, x, y, SW(img) * s, SH(img) * s); ctx.imageSmoothingEnabled = true; }
+function groundAt(wx) { const c = Math.floor(wx / T); for (let r = 0; r < ROWS; r++) if (solid(c, r)) return r * T; return ROWS * T; } // top of the first solid tile in that column
+function figureSpot(img, dx) { const f = state.L.flag, w = SW(img), x = f.x + dx; return { x, y: groundAt(x + w / 2) - SH(img), w }; }
+function companionSpot() { return figureSpot(ART.companion.idle, 28); }
+function callerSpot() { return figureSpot(ART.caller.idle, 12); }
+function turkeySpot() { const f = state.L.flag, im = ART.turkey.a, x = f.x + 27 - SW(im) / 2; return { x, y: groundAt(x + SW(im) / 2) - 2 - SH(im) }; } // between the two, at their hands
+function carSpot() { return figureSpot(ART.car.side, 52); } // the Mercedes, parked past the man
+const CALL_TIME = 4.5; // s a call from the end of the level stays on screen (at the start and at each checkpoint)
+function callAgain() { // at a checkpoint the two under the tree call Badem again, taking turns (words in level.js)
+  const list = (LEVEL.caller && LEVEL.caller.checkpoints) || []; if (!list.length) return;
+  const [who, text] = list[state.calls % list.length]; state.calls++; state.call = { who, text }; state.callT = 0;
+}
+const HEAD_ROWS = { caller: 11, companion: 13 }; // how many rows of each sprite make the face shown in a call bubble
+function bubble(str, x, y, tail, size = 26, who = null, keep = false) { // a speech bubble on the screen canvas; tail 'down' (x, y is its tip) or 'right' (x, y is the right edge's middle); who adds the speaker's face
+  ctx.font = `bold ${size}px ${FONT}`;
+  const big = who === 'badem', face = big ? ART.face.surprised : who && ART[who] ? ART[who].idle : null, fw = big ? 96 : face ? 46 : 0;
+  const tw = ctx.measureText(str).width, w = tw + 32 + fw, h = big ? 100 : size + 22;
+  const bx = tail === 'down' ? (keep ? Math.max(8, Math.min(W - w - 8, x - w / 2)) : x - w / 2) : x - w - 22, by = tail === 'down' ? y - h - 18 : y - h / 2;
+  ctx.fillStyle = '#fff8e8'; ctx.strokeStyle = '#1a1022'; ctx.lineWidth = 4; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.roundRect(bx, by, w, h, 12);
+  if (tail === 'down') { ctx.moveTo(x - 12, by + h); ctx.lineTo(x, y); ctx.lineTo(x + 12, by + h); }
+  else { ctx.moveTo(bx + w, by + h / 2 - 12); ctx.lineTo(x, y); ctx.lineTo(bx + w, by + h / 2 + 12); }
+  ctx.stroke(); ctx.fill();
+  ctx.beginPath(); ctx.fillStyle = '#fff8e8'; // cover the seam between the box and its tail
+  if (tail === 'down') ctx.fillRect(x - 10, by + h - 4, 20, 6); else ctx.fillRect(bx + w - 4, by + h / 2 - 10, 6, 20);
+  if (big) { ctx.imageSmoothingEnabled = false; // Badem's face close up, in a little frame
+    ctx.fillStyle = '#2b3a6e'; ctx.fillRect(bx + 10, by + 10, 80, 80); ctx.drawImage(face, bx + 10, by + 10, 80, 80);
+    ctx.strokeStyle = '#1a1022'; ctx.lineWidth = 3; ctx.strokeRect(bx + 10, by + 10, 80, 80); ctx.imageSmoothingEnabled = true; }
+  else if (face) { const rows = HEAD_ROWS[who] || 12, d = face.width / SW(face), k = Math.min(36 / rows, 36 / SW(face)); ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(face, 0, 0, face.width, rows * d, bx + 12, by + (h - rows * k) / 2, SW(face) * k, rows * k); ctx.imageSmoothingEnabled = true; }
+  text(str, bx + fw + (w - fw) / 2, by + h / 2 + 1, size, '#1a1022', 'center', false);
+}
+function drawBubbles() {
+  const words = state.call ? state.call.text : '', end = (LEVEL.caller && LEVEL.caller.end) || '';
+  if (words && state.callT < CALL_TIME && !state.goal) { // a call from far away: from the right edge, where the level ends
+    const parts = words.split(' '), shown = parts.slice(0, Math.min(parts.length, 1 + (state.callT / 0.55 | 0))).join(' ');
+    ctx.globalAlpha = Math.min(1, (CALL_TIME - state.callT) * 2, state.callT * 4);
+    bubble(shown, W - 6, 150 + Math.sin(state.t * 6) * 3, 'right', 30, state.call.who); ctx.globalAlpha = 1;
+  }
+  if (end && state.L.flag) { // the caller's own bubble, above her head
+    const c = callerSpot(), sx = (c.x + c.w / 2 - state.cam) * PX, sy = (c.y + OY) * PX - 6;
+    if (sx > -200 && sx < W + 200) bubble(end, sx, sy, 'down', 24);
+  }
+  if (state.say && state.say.t < SAY_TIME && state.p) { // Badem's own bubble, above his head, kept on the screen
+    const p = state.p, s = state.say, k = Math.min(1, s.t * 8);
+    const sx = Math.max(30, Math.min(W - 30, (p.x + p.w / 2 - state.cam) * PX)), sy = Math.max(56 + 124, (p.y + OY) * PX - 10);
+    ctx.globalAlpha = Math.min(1, (SAY_TIME - s.t) * 4);
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k); ctx.translate(-sx, -sy); // pops up from his head
+    bubble(s.text, sx, sy, 'down', 30, 'badem', true); ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+}
+function drawHud() {
+  drawBubbles();
+  ctx.fillStyle = 'rgba(26,16,34,0.55)'; ctx.fillRect(0, 0, W, 56);
+  text(`PUAN ${String(state.score).padStart(6, '0')}`, 28, 28, 26, '#fff3d6', 'left');
+  icon(ART.coin.a, 360, 16); text(`x${String(state.coins).padStart(2, '0')}`, 392, 28, 26, '#ffe680', 'left');
+  icon(ART.hero.idle, 540, 6, 2.6); text(`x${state.lives}`, 576, 28, 26, '#fff3d6', 'left');
+  text(state.level.toLocaleUpperCase('tr'), 820, 28, 22, '#bfe4ff');
+  text(`SÜRE ${Math.ceil(state.time)}`, W - 28, 28, 26, state.time < 50 ? '#ff8a8a' : '#fff3d6', 'right');
+  for (const q of state.pops) { ctx.globalAlpha = Math.min(1, q.life * 2); text(q.s, (q.x - state.cam) * PX, (q.y + OY) * PX, 20, q.color); }
+  ctx.globalAlpha = 1;
+}
+
+// ---- Scenes -----------------------------------------------------------------------------
+function dim(a) { ctx.fillStyle = `rgba(18,11,31,${a})`; ctx.fillRect(0, 0, W, H); }
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      ctx.setTransform(baseT); ctx.fillStyle = '#1e2a52'; ctx.fillRect(0, 0, W, H);
+      text('Badem’in Yılbaşı Maceraları (Portakal Çiçeği Caddesi): figürler', W / 2, 60, 26, '#ffe680');
+      const items = [
+        ['tekir kedi', ART.hero.idle], ['kardan adam (ez)', ART.beetle.walk1], ['buz sürüngeni', ART.spiker.walk1], ['zencefilli cin', ART.hopper.idle], ['kış kargası', ART.crow.a], ['kartopçu', ART.thrower.throw], ['kızakçı', ART.sledder.a], ['buz sarkıtı', ART.icicle.a],
+        ['balık', ART.coin.a], ['yaş mama', ART.gem.a], ['süs bloğu', ART.tiles.lantern1], ['nane şekeri tuğla', ART.tiles.brick],
+        ['kayıt feneri', ART.props.postOn], ['dev ağaç (hedef)', treeIcon()], ['kulübe', ART.props.shrine], ['zemin', ART.tiles.groundTop], ['çağıran kadın', ART.caller.idle], ['sakallı adam', ART.companion.idle],
+      ];
+      items.forEach(([name, img], i) => {
+        const col = i % 6, row = i / 6 | 0, cx = 120 + col * 208, cy = 175 + row * 195, s = SH(img) > 18 ? 4 : 6;
+        icon(img, cx - SW(img) * s / 2, cy - SH(img) * s / 2, s);
+        text(name, cx, cy + 80, 20, '#fff3d6');
+      });
+    },
+  },
+  skyline: { // the background alone, for screenshots: ?scene=skyline&cam=<0..2912>
+    update(dt) { state.t += dt; },
+    draw() { drawSky(Number(params.get('cam')) || 0, state.t); present(); },
+  },
+  title: {
+    update(dt) { state.t += dt; state.cam = 0; if (pressed('Enter') || pressed('Space')) { newRun(); scene = 'play'; } },
+    draw() {
+      drawWorld(); present(); dim(0.45);
+      text(TITLE, W / 2, 170, 64, '#ffe680');
+      text('Portakal Çiçeği Caddesi, 31 Aralık 2026. Badem iş çıkışı eve yetişmeye çalışıyor.', W / 2, 236, 24, '#bfe4ff');
+      CONTROLS.forEach((c, i) => text(c, W / 2, 300 + i * 38, 24, '#fff3d6'));
+      bigYear('2027', W / 2, 532, state.t);
+      text('Başlamak için Enter’a bas', W / 2, 668, 30, '#5ff2e6');
+    },
+  },
+  play: {
+    update: playUpdate,
+    draw() { drawWorld(); present(); drawHud(); },
+  },
+  pause: {
+    update() { if (pressed('KeyP') || pressed('Escape')) scene = 'play'; },
+    draw() { scenes.play.draw(); dim(0.5); text('Duraklatıldı', W / 2, H / 2, 56, '#fff3d6'); text('Devam etmek için P', W / 2, H / 2 + 60, 24, '#e8c8ff'); },
+  },
+  over: {
+    update() { if (pressed('KeyR') || pressed('Enter')) { newRun(); scene = 'play'; } },
+    draw() {
+      drawWorld(); present(); drawHud(); dim(0.6);
+      text('Badem eve dönemedi', W / 2, H / 2 - 60, 72, '#ff8a8a');
+      text(`Puan ${state.score}`, W / 2, H / 2 + 10, 30, '#fff3d6');
+      text('Baştan denemek için R veya Enter', W / 2, H / 2 + 70, 24, '#5ff2e6');
+    },
+  },
+  results: {
+    update(dt) { state.t += dt; celebrationSound(); if (pressed('Enter')) { state.checkpoint = null; newRun(); scene = 'play'; } },
+    draw() {
+      drawWorld(); present(); drawHud(); dim(0.35);
+      text('Badem evine ulaştı!', W / 2, H / 2 - 90, 72, '#ffe680');
+      text(`Puan ${state.score}   Balık ${state.coins}   Kalan can ${state.lives}`, W / 2, H / 2 - 10, 28, '#fff3d6');
+      text(`Ağaç bonusu ${state.goal ? state.goal.pts : 0}`, W / 2, H / 2 + 34, 24, '#e8c8ff');
+      text('Tekrar oynamak için Enter', W / 2, H / 2 + 100, 28, '#5ff2e6');
+    },
+  },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); } // mutes the jingle too
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+newRun();
+scene = params.get('scene') || 'title';
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
